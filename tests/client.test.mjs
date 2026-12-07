@@ -123,3 +123,32 @@ test("a removed size surfaces as WaysdropError.code PACKAGE_SIZE_REMOVED", async
             err.code === "PACKAGE_SIZE_REMOVED",
     );
 });
+
+test("resendCollectionLink posts to the delivery's link route", async () => {
+    const { fn, calls } = stubFetch(200, {
+        success: true,
+        data: { sentTo: ["SMS"], expiresAt: "2026-12-08T09:30:00.000Z" },
+    });
+    const client = new WaysdropClient({ apiKey: API_KEY, fetch: fn });
+    const sent = await client.resendCollectionLink("a/b");
+    assert.deepEqual(sent.sentTo, ["SMS"]);
+    assert.equal(calls[0].init.method, "POST");
+    assert.match(
+        String(calls[0].url),
+        /\/api\/deliveries\/a%2Fb\/collection-link$/,
+    );
+});
+
+test("too many resends surface as WaysdropError.code COLLECTION_LINK_LIMIT", async () => {
+    const { fn } = stubFetch(429, {
+        statusCode: 429,
+        message: "Wait a moment",
+        details: { code: "COLLECTION_LINK_LIMIT", retryAfterSec: 42 },
+    });
+    const client = new WaysdropClient({ apiKey: API_KEY, fetch: fn });
+    await assert.rejects(
+        client.resendCollectionLink("a"),
+        (err) =>
+            err instanceof WaysdropError && err.code === "COLLECTION_LINK_LIMIT",
+    );
+});
