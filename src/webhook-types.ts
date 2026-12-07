@@ -43,8 +43,25 @@ export type P2pDeliveryCancelledData = DeliveryWebhookBase & {
     fxRateUsdToLocal?: number;
 };
 
+/**
+ * Who gives whom a code at pickup. Treat a value you do not know as "nothing
+ * to do": the list can grow.
+ */
+export type CollectionConfirmation =
+    | "COURIER_SHOWS_CODE"
+    | "COURIER_ENTERS_CODE"
+    | "BUYER_SHOWS_CODE"
+    | "NONE";
+
 export type DeliveryLifecycleData = DeliveryWebhookBase & {
-    proofCode?: string;
+    /**
+     * `null` for a courier pickup: the courier shows the code and the pickup
+     * contact confirms it, so there is nothing for you to give. A string only
+     * when the buyer collects (`collectionConfirmation` is `BUYER_SHOWS_CODE`).
+     */
+    proofCode?: string | null;
+    /** Sent on `delivery.awaiting.collection`. */
+    collectionConfirmation?: CollectionConfirmation | (string & {});
     deliveryCode?: string;
     collectedAt?: string;
     inTransitAt?: string;

@@ -156,6 +156,7 @@ const packages = await client.listPackages("NGN");
 | `cancelDeliveryRequest(deliveryId)`      | `POST /api/request/:id/cancel` | `CancelDeliveryResponse` |
 | `listDeliveries(params?)`                | `GET /api/deliveries`          | `ListDeliveriesResponse` |
 | `getDelivery(deliveryId, currency?)`     | `GET /api/deliveries/:id`      | `DeliveryDetail`         |
+| `resendCollectionLink(deliveryId)`       | `POST /api/deliveries/:id/collection-link` | `ResendCollectionLinkResponse` |
 
 ```typescript
 const created = await client.createDeliveryRequest(

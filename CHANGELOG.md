@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pickup confirmation (#200): the courier holds the code and the pickup contact confirms it. The `delivery.awaiting.collection` webhook's `proofCode` is `string | null` (`null` for a courier pickup) and has a new `collectionConfirmation` field (`CollectionConfirmation`).
+- New `resendCollectionLink(deliveryId)` (`POST /api/deliveries/:id/collection-link`).
+- Docs on `requireCollectionProofCode` / `requireDeliveryProofCode` and on `DeliveryProof.code`. Names and defaults are unchanged.
+
 ## 1.1.0
 
 - OAuth submodule at `@waysdrop/sdk/oauth` (Sign in with Waysdrop)

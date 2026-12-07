@@ -66,7 +66,12 @@ export type ApiCreateDeliveryRequest = ApiCalculateRouteCost & {
     link3rdPartyByContactInfo?: boolean;
     packagesId: string[];
     type: P2pDeliveryType;
+    /**
+     * Default `true`: the courier shows a code and the pickup contact confirms
+     * it (they get a link; no app). `false`: no code, no link, no message.
+     */
     requireCollectionProofCode?: boolean;
+    /** Default `true`: the recipient gives the courier a code at drop-off. */
     requireDeliveryProofCode?: boolean;
     payPackageValue?: boolean;
     payOnDelivery?: boolean;

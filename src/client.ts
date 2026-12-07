@@ -12,6 +12,7 @@ import type {
     ExchangeRateResponse,
     CreateDeliveryResponse,
     CancelDeliveryResponse,
+    ResendCollectionLinkResponse,
     ListDeliveriesResponse,
     ConvertCurrencyResponse,
     PaymentCheckoutResponse,
@@ -97,6 +98,21 @@ export class WaysdropClient {
 
     cancelDeliveryRequest(deliveryId: string): Promise<CancelDeliveryResponse> {
         return this.post(`/api/request/${deliveryId}/cancel`, {});
+    }
+
+    /**
+     * Send the pickup contact a new link to confirm the courier's code (the
+     * old link stops working). 1 a minute and 5 a day per pickup; throws a
+     * `WaysdropError` with `details.code` `COLLECTION_LINK_LIMIT`,
+     * `COLLECTION_NOT_READY` or `COLLECTION_LINK_NOT_NEEDED` when it cannot.
+     */
+    resendCollectionLink(
+        deliveryId: string,
+    ): Promise<ResendCollectionLinkResponse> {
+        return this.post(
+            `/api/deliveries/${encodeURIComponent(deliveryId)}/collection-link`,
+            {},
+        );
     }
 
     createOrUpdatePackage(

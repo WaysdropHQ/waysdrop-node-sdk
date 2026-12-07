@@ -183,6 +183,7 @@ export type DeliveryStep = {
 export type DeliveryProof = {
     id: string;
     type: string;
+    /** Null until scanned, and always null for a courier pickup (`COLLECTION`). */
     code?: string | null;
     scannedAt?: string | null;
 };
@@ -246,6 +247,15 @@ export type CancelDeliveryResponse = {
     delivery: { id: string };
     refundAmount?: string | number;
     refundAmountDisplay?: DisplayMoney;
+};
+
+export type CollectionLinkChannel = "SMS" | "WHATSAPP" | "EMAIL";
+
+export type ResendCollectionLinkResponse = {
+    /** Where the new link went. Ignore a channel you do not know. */
+    sentTo: (CollectionLinkChannel | (string & {}))[];
+    /** ISO time the new link stops working. */
+    expiresAt: string;
 };
 
 export type MerchantWallet = {
