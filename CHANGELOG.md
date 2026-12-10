@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 (API 3.0.0)
+
+- **Multi-stop deliveries:** `quoteMultiStopDelivery(body)` (`POST /api/deliveries/quote`) and `createMultiStopDelivery(body, { idempotencyKey, currency? })` (`POST /api/deliveries`, `Idempotency-Key` required and checked before any request). Strict request types: a quote **or** stops, `WALLET` with `walletCurrency` or `CHECKOUT` with `callbackUrl`, `SCHEDULED` only with a `slot`, and a `CourierChoice` union that requires each mode's id.
+- **Typed errors:** `RecipientPhoneRequiredError` (422 `RECIPIENT_PHONE_REQUIRED`, with `field`, `reason` and `dropoffIndex`), `MULTI_STOP_ERROR_STATUS`, `isWaysdropError(err, code)`, and `WaysdropError.field`, `.reason` and `.retryAfterSeconds` (from `Retry-After`).
+- **Money:** `MoneyWire` / `MoneyInput` in integer minor units (strings), with `parseMinorUnits` (to `bigint`) and `minorUnits` (from `bigint`).
+- **Reads:** `DeliveryDetail` is a union on `engine`: `V2` adds `stops` (`DeliveryStop`, the same object as `delivery.stop.*` webhooks), `planVersion` and `outcome`. `ListDeliveriesResponse.data` is now `DeliveryListItem[]` (the summary the API returns, with `engine` and `stopCount`); it was typed as `DeliveryDetail[]`.
+- **Type fixes to match the server:** `DeliveryType` is `P2P | ORDER | ERRAND` (`STORE` and `PERSONAL` never existed); `RouteType` is the server's enum (`INTRA_CITY` never existed; `INTER_REGION`, `INTER_CONTINENT` added); `DeliveryStatus` gains `REASSIGNING`, `PACKAGE_ASSIGNED`, `ORDER_*` and `AWAITING_CONFIRMATION`. The legacy `delivery.delivered` webhook data has `outcome`.
+
 ## 2.0.0 (API 3.0.0)
 
 - **Breaking:** package `size` is removed (the API answers a body carrying it with `400 PACKAGE_SIZE_REMOVED`). `PackageSize` and `DeliveryPackage.size` are gone.

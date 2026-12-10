@@ -3,16 +3,27 @@ import type {
     DeliveryStatus,
     PackageWeightUnit,
 } from "./types.js";
+import type {
+    DeliveryEngine,
+    V2DeliveryFields,
+    LegacyDeliveryFields,
+} from "./multi-stop.js";
 
+/**
+ * The server's `RouteType`. `INTRA_CITY` was never sent and is removed;
+ * `INTER_REGION` is deprecated on the server but can still appear.
+ */
 export type RouteType =
-    | "INTRA_CITY"
     | "INTER_CITY"
     | "INTER_STATE"
-    | "INTER_COUNTRY";
+    | "INTER_REGION"
+    | "INTER_COUNTRY"
+    | "INTER_CONTINENT";
 
 export type PaymentProcessor = "PAYSTACK" | "NOMBA" | "STRIPE";
 
-export type DeliveryType = "P2P" | "ERRAND" | "STORE" | "PERSONAL";
+/** The server's `DeliveryType`: `ORDER` is a store order. */
+export type DeliveryType = "P2P" | "ORDER" | "ERRAND";
 
 export type DistanceInfo = {
     distanceKm: number;
@@ -226,14 +237,24 @@ export type P2pDeliverySummary = {
     profileId?: string;
 };
 
-export type DeliveryDetail = DeliverySummary & {
+export type DeliveryDetailBase = DeliverySummary & {
     deliverySteps?: DeliveryStep[];
     proofs?: DeliveryProof[];
     fleetType?: FleetType;
     p2pDelivery?: P2pDeliverySummary;
+    /** Absent until a courier is assigned. */
     courier?: CourierInfo;
     p2pDeliveryId?: string;
 };
+
+/**
+ * `GET /api/deliveries/:id`. Narrow on `engine`: a `V2` delivery (every
+ * Partner API delivery since V2, multi-stop or not) carries its `stops` in
+ * visiting order, `planVersion` and `outcome`; `origin` is its first pickup
+ * and `destination` its last drop-off.
+ */
+export type DeliveryDetail = DeliveryDetailBase &
+    (V2DeliveryFields | LegacyDeliveryFields);
 
 export type HostedCheckoutFields = {
     processor: PaymentProcessor;
@@ -303,7 +324,27 @@ export type PaginatedMeta = {
     totalPages: number;
 };
 
+/** One row of `GET /api/deliveries` (a summary; read stops with `getDelivery`). */
+export type DeliveryListItem = {
+    id: string;
+    trackingId: string | null;
+    status: DeliveryStatus;
+    type: DeliveryType;
+    createdAt: string;
+    /** Catalog USD, a decimal string. */
+    deliveryFee: string;
+    deliveryFeeDisplay: DisplayMoney;
+    p2pDelivery: {
+        id: string;
+        totalValue: string;
+        totalValueDisplay: DisplayMoney;
+    } | null;
+    engine: DeliveryEngine;
+    /** V2: the stop rows (pickups, drop-offs, return or handover stops). LEGACY: 2. */
+    stopCount: number;
+};
+
 export type ListDeliveriesResponse = {
-    data: DeliveryDetail[];
+    data: DeliveryListItem[];
     meta: PaginatedMeta;
 };

@@ -190,6 +190,83 @@ const detail = await client.getDelivery(list.data[0].id, "NGN");
 
 ---
 
+### Multi-stop deliveries
+
+Up to 10 pickups and 20 drop-offs (21 stops) as **one delivery for one courier**. Quote first (free), then book the quote, or book the stops directly. Secret key only.
+
+| SDK method                                     | HTTP                           | Returns                   |
+| ---------------------------------------------- | ------------------------------ | ------------------------- |
+| `quoteMultiStopDelivery(body)`                 | `POST /api/deliveries/quote`   | `MultiStopQuote`          |
+| `createMultiStopDelivery(body, { idempotencyKey, currency? })` | `POST /api/deliveries` | `MultiStopDeliveryResult` |
+
+```typescript
+import { randomUUID } from "node:crypto";
+import { minorUnits, parseMinorUnits, RecipientPhoneRequiredError } from "@waysdrop/sdk";
+
+// 1. Packages carry their weight: { value, unit } with kg, g, lb, t or l.
+const shoes = await client.createOrUpdatePackage({ name: "Shoes", quantity: 1, weight: { value: "1.2", unit: "kg" } });
+const rice = await client.createOrUpdatePackage({ name: "Rice", quantity: 2, weight: { value: "25", unit: "kg" } });
+
+// 2. Quote: refs name your pickups and packages; each package is collected once and delivered once.
+const quote = await client.quoteMultiStopDelivery({
+    pickups: [
+        {
+            ref: "shop",
+            address: { address: "12 Allen Avenue, Ikeja, Lagos" },
+            packages: [
+                { ref: "shoes", packageId: shoes.id },
+                { ref: "rice", packageId: rice.id },
+            ],
+        },
+    ],
+    dropoffs: [
+        {
+            address: { address: "45 Admiralty Way, Lekki, Lagos" },
+            recipient: { name: "Ada Obi", phone: "+2348000000000" },
+            packageRefs: ["shoes"],
+        },
+        {
+            address: { address: "7 Awolowo Road, Ikoyi, Lagos" },
+            recipient: { name: "Tunde Bello", phone: "+2348000000001" },
+            packageRefs: ["rice"],
+            // Collect NGN 15,000.00 for the goods before handing over.
+            payOnDelivery: { amount: minorUnits(1_500_000n, "NGN") },
+        },
+    ],
+});
+console.log(quote.total); // { amountMinor: "750000", currency: "NGN" }: integer minor units
+console.log(parseMinorUnits(quote.total)); // 750000n
+
+// 3. Book it within 15 minutes. One idempotency key per booking; reuse it on every retry.
+const idempotencyKey = randomUUID();
+try {
+    const booked = await client.createMultiStopDelivery(
+        { quoteId: quote.quoteId, payment: { method: "WALLET" }, externalReference: "order-48291" },
+        { idempotencyKey },
+    );
+    if (booked.payment?.status === "PENDING") {
+        // CHECKOUT: send your customer to booked.payment.checkoutUrl
+    }
+    const delivery = await client.getDelivery(booked.delivery.id);
+    if (delivery.engine === "V2") {
+        for (const stop of delivery.stops) console.log(stop.kind, stop.status);
+    }
+} catch (err) {
+    if (err instanceof RecipientPhoneRequiredError) {
+        // A drop-off needs its delivery code but has no phone: err.field, err.dropoffIndex
+    }
+    throw err;
+}
+```
+
+- **Either/or:** send `quoteId` (the price you were quoted) **or** `pickups` and `dropoffs` (priced now). The types refuse both at once, a stop option beside a `quoteId`, `callbackUrl` with `WALLET`, and a `SCHEDULED` time without a `slot`.
+- **Delivery codes:** each drop-off completes with its recipient's code, so each needs `recipient.phone` (or `address.contactPhone`). `requireDeliveryProofCode: false` turns codes off, except when any drop-off has `payOnDelivery`. Otherwise the create is a 422 `RecipientPhoneRequiredError`. The quote checks only pay-on-delivery drops, because the code setting comes with the create.
+- **One courier:** drop-offs with a different `fleetTypeId`, timing or `courier` are 400 `STOPS_INVALID_INPUT` (`err.reason`: `VEHICLES_DIFFER`, `TIMING` or `COURIERS_DIFFER`). Book them as separate deliveries.
+- **Money** is `MoneyWire` (`amountMinor` is an integer string). Use `parseMinorUnits` and `minorUnits`; never parse it as a float.
+- **Reads:** `getDelivery` narrows on `engine`. A `V2` delivery has `stops` (visiting order), `planVersion` and `outcome` (`ALL`, `SOME` or `NONE` of the drop-offs completed, once delivered). `listDeliveries` items have `engine` and `stopCount`.
+
+---
+
 ### Wallet & payments
 
 | SDK method                                         | HTTP                                           | Returns                   |
@@ -277,18 +354,24 @@ Supported events include `p2p.delivery.created`, `p2p.delivery.cancelled`, `deli
 ## Error handling
 
 ```typescript
-import { WaysdropError } from "@waysdrop/sdk";
+import { WaysdropError, isWaysdropError, RecipientPhoneRequiredError } from "@waysdrop/sdk";
 
 try {
-    await client.getPricing({
-        /* … */
-    });
+    await client.createMultiStopDelivery(body, { idempotencyKey });
 } catch (err) {
-    if (err instanceof WaysdropError) {
-        console.error(err.statusCode, err.message, err.quota);
+    if (err instanceof RecipientPhoneRequiredError) {
+        console.error(`Add a phone to drop-off ${err.dropoffIndex}`, err.field);
+    } else if (isWaysdropError(err, "INSUFFICIENT_FUNDS")) {
+        // Top up the merchant wallet; nothing was charged.
+    } else if (isWaysdropError(err, "IDEMPOTENCY_REQUEST_IN_PROGRESS")) {
+        // Retry the same call, with the same key, after err.retryAfterSeconds.
+    } else if (err instanceof WaysdropError) {
+        console.error(err.statusCode, err.code, err.field, err.reason, err.message);
     }
 }
 ```
+
+`err.code` is `details.code` (`MULTI_STOP_ERROR_STATUS` lists the multi-stop codes with their status), `err.field` and `err.reason` are `details.field` and `details.reason`, and `err.retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `err.statusCode`.
 
 ---
 
