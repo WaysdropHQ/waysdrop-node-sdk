@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0 (API 3.0.0)
+
+- **Breaking:** package `size` is removed (the API answers a body carrying it with `400 PACKAGE_SIZE_REMOVED`). `PackageSize` and `DeliveryPackage.size` are gone.
+- **Breaking:** `createOrUpdatePackage` takes `weight: { value, unit }` (`kg`, `g`, `lb`, `t` or `l`; 1 l counts as 0.98 kg), required on create. The old `weight?: number` was never accepted by the API.
+- `DeliveryPackage.weightDetail`: the weight as entered (`{ kg, display: { value, unit } }`).
+- `WaysdropError.code`: the API's machine-readable code from `details.code`.
+
 ## 1.1.0
 
 - OAuth submodule at `@waysdrop/sdk/oauth` (Sign in with Waysdrop)

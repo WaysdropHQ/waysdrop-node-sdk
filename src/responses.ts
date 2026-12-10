@@ -1,12 +1,14 @@
-import type { DisplayMoney, DeliveryStatus } from "./types.js";
+import type {
+    DisplayMoney,
+    DeliveryStatus,
+    PackageWeightUnit,
+} from "./types.js";
 
 export type RouteType =
     | "INTRA_CITY"
     | "INTER_CITY"
     | "INTER_STATE"
     | "INTER_COUNTRY";
-
-export type PackageSize = "SMALL" | "MEDIUM" | "LARGE" | "EXTRA_LARGE";
 
 export type PaymentProcessor = "PAYSTACK" | "NOMBA" | "STRIPE";
 
@@ -137,6 +139,12 @@ export type RouteDataResponse = {
     destination: GeoLocation;
 };
 
+export type PackageWeightDetail = {
+    /** Stored kg, a decimal string. */
+    kg: string;
+    display: { value: string; unit: PackageWeightUnit };
+};
+
 export type DeliveryPackage = {
     id: string;
     name: string;
@@ -144,10 +152,12 @@ export type DeliveryPackage = {
     image?: string | null;
     description?: string | null;
     quantity: number;
+    /** Stored kg. */
     weight: string | number;
+    /** The weight as entered; kg (an estimate) when no unit was stored. */
+    weightDetail?: PackageWeightDetail;
     value: string | number;
     valueDisplay?: DisplayMoney;
-    size: PackageSize;
     type?: string;
     p2pDeliveryId?: string | null;
     userId?: string;

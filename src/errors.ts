@@ -16,6 +16,11 @@ export class WaysdropError extends Error {
     readonly details?: Record<string, unknown>;
     readonly quota?: Record<string, unknown>;
     readonly path?: string;
+    /**
+     * The machine-readable error code from `details.code` when the API sent
+     * one (e.g. `PACKAGE_SIZE_REMOVED`, `PACKAGE_WEIGHT_INVALID`).
+     */
+    readonly code?: string;
 
     constructor(body: WaysdropErrorBody) {
         const message =
@@ -28,6 +33,8 @@ export class WaysdropError extends Error {
         this.details = body.details;
         this.quota = body.quota;
         this.path = body.path;
+        const code = body.details?.code;
+        this.code = typeof code === "string" ? code : undefined;
     }
 }
 

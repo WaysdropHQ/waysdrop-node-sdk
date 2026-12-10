@@ -80,18 +80,43 @@ export type ApiCreateDeliveryRequest = ApiCalculateRouteCost & {
     externalReference?: string;
 };
 
-export type ApiCreateOrEditPackage = {
-    packageId?: string;
+/** Package weight units: 1 t = 1000 kg; 1 l counts as 0.98 kg. */
+export type PackageWeightUnit = "kg" | "g" | "lb" | "t" | "l";
+
+/** One unit's weight as the sender states it (> 0, at most 5 decimal places; a decimal string is preferred). */
+export type PackageWeightInput = {
+    value: string | number;
+    unit: PackageWeightUnit;
+};
+
+type PackageFields = {
     packageType?: string;
-    name?: string;
     description?: string;
-    quantity?: number;
     value?: number;
-    size?: "SMALL" | "MEDIUM" | "LARGE" | "EXTRA_LARGE";
-    weight?: number;
     inputCurrency?: string;
     image?: string;
 };
+
+/**
+ * `POST /api/package` create: `weight` is required. Package `size` was
+ * removed in API 3.0.0 (a body carrying it is 400 PACKAGE_SIZE_REMOVED).
+ */
+export type ApiCreatePackage = PackageFields & {
+    packageId?: never;
+    name: string;
+    quantity: number;
+    weight: PackageWeightInput;
+};
+
+/** `POST /api/package` edit: only `packageId` is required; absent fields are unchanged. */
+export type ApiEditPackage = PackageFields & {
+    packageId: string;
+    name?: string;
+    quantity?: number;
+    weight?: PackageWeightInput;
+};
+
+export type ApiCreateOrEditPackage = ApiCreatePackage | ApiEditPackage;
 
 export type ApiCreatePaymentCheckout = {
     amount: number;
