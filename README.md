@@ -134,12 +134,16 @@ const pkg = await client.createOrUpdatePackage(
     {
         name: "Documents",
         quantity: 1,
-        weight: 1.5,
+        weight: { value: "1.5", unit: "kg" },
         value: 5000,
-        size: "SMALL",
     },
     "NGN",
 );
+
+// `weight` is one unit's weight: kg, g, lb, t or l (1 l counts as 0.98 kg),
+// required on create. Package `size` was removed in API 3.0.0: sending it is
+// a 400 with `err.code === "PACKAGE_SIZE_REMOVED"`.
+console.log(pkg.weightDetail?.display); // { value: "1.5", unit: "kg" }
 
 await client.deletePackage(pkg.id);
 
