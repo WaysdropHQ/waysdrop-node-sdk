@@ -98,7 +98,8 @@ export type PackageWeightInput = {
 
 type PackageFields = {
     packageType?: string;
-    description?: string;
+    /** At most 128 characters. On edit, `null` clears the note; absent leaves it unchanged. */
+    description?: string | null;
     value?: number;
     inputCurrency?: string;
     image?: string;
