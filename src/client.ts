@@ -26,10 +26,26 @@ import type {
     ApiCreatePaymentCheckout,
     ApiCreateDeliveryRequest,
 } from "./types.js";
+import type {
+    MultiStopQuote,
+    DeliveryStopsRequest,
+    CreateMultiStopDelivery,
+    MultiStopDeliveryResult,
+    CreateMultiStopDeliveryOptions,
+} from "./multi-stop.js";
 import crypto from "node:crypto";
-import { WaysdropError, inferBaseUrl, validateApiKey } from "./errors.js";
+import { inferBaseUrl, validateApiKey, toWaysdropError } from "./errors.js";
 
 type QueryParams = Record<string, string | number | undefined>;
+
+/** The server's `Idempotency-Key` rule. */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{1,255}$/;
+
+/** Seconds of a delta-seconds `Retry-After`, else undefined (HTTP dates are ignored). */
+function retryAfterSeconds(header: string | null): number | undefined {
+    if (!header || !/^\d{1,6}$/.test(header.trim())) return undefined;
+    return Number(header.trim());
+}
 
 export class WaysdropClient {
     private readonly apiKey: string;
@@ -160,7 +176,54 @@ export class WaysdropClient {
         deliveryId: string,
         currency?: string,
     ): Promise<DeliveryDetail> {
-        return this.get(`/api/deliveries/${deliveryId}`, {}, currency);
+        return this.get(
+            `/api/deliveries/${encodeURIComponent(deliveryId)}`,
+            {},
+            currency,
+        );
+    }
+
+    /**
+     * `POST /api/deliveries/quote`: plan and price up to 10 pickups and 20
+     * drop-offs as one delivery. Free; nothing is created but the quote,
+     * which only this API key can book, for 15 minutes.
+     */
+    quoteMultiStopDelivery(body: DeliveryStopsRequest): Promise<MultiStopQuote> {
+        // The route takes no display currency: never add the client default.
+        return this.request<MultiStopQuote>(
+            "POST",
+            "/api/deliveries/quote",
+            body,
+        );
+    }
+
+    /**
+     * `POST /api/deliveries`: book a quote (`quoteId`) or the stops, paid from
+     * your merchant wallet (`WALLET`, needs the `wallet:spend` scope) or by
+     * hosted checkout (`CHECKOUT`). `idempotencyKey` is required: retry with
+     * the same key and body and you get the first answer, never a second
+     * charge. A malformed key rejects with `TypeError` before any request.
+     */
+    createMultiStopDelivery(
+        body: CreateMultiStopDelivery,
+        options: CreateMultiStopDeliveryOptions,
+    ): Promise<MultiStopDeliveryResult> {
+        const key = options.idempotencyKey;
+        if (typeof key !== "string" || !IDEMPOTENCY_KEY.test(key)) {
+            // Rejected, not thrown: callers chaining `.catch` see it too.
+            return Promise.reject(
+                new TypeError(
+                    "idempotencyKey must be 1-255 characters of letters, digits and _ . : -",
+                ),
+            );
+        }
+        const qs = this.buildQuery({}, options.currency);
+        return this.request<MultiStopDeliveryResult>(
+            "POST",
+            `/api/deliveries${qs}`,
+            body,
+            { "Idempotency-Key": key },
+        );
     }
 
     getPaymentByExternalReference(
@@ -213,11 +276,13 @@ export class WaysdropClient {
         method: string,
         path: string,
         body?: unknown,
+        extraHeaders: Readonly<Record<string, string>> = {},
     ): Promise<T> {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.timeout);
 
         const headers: Record<string, string> = {
+            ...extraHeaders,
             "api-key": this.apiKey,
             Accept: "application/json",
         };
@@ -244,12 +309,15 @@ export class WaysdropClient {
             const parsed = text ? JSON.parse(text) : {};
 
             if (!response.ok) {
-                throw new WaysdropError({
+                throw toWaysdropError({
                     statusCode: parsed.statusCode ?? response.status,
                     message: parsed.message ?? response.statusText,
                     details: parsed.details,
                     quota: parsed.quota,
                     path: parsed.path,
+                    retryAfterSeconds: retryAfterSeconds(
+                        response.headers.get("Retry-After"),
+                    ),
                 });
             }
 

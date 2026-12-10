@@ -4,6 +4,7 @@ import type {
     WebhookEventName,
 } from "./types.js";
 import type { DeliveryType, GeoLocation, RouteType } from "./responses.js";
+import type { DropOutcome } from "./multi-stop.js";
 
 export type DeliveryWebhookBase = {
     deliveryId: string;
@@ -50,6 +51,11 @@ export type DeliveryLifecycleData = DeliveryWebhookBase & {
     inTransitAt?: string;
     deliveredAt?: string;
     updatedAt?: string;
+    /**
+     * `delivery.delivered` of a V2 Partner API delivery: ALL, SOME or NONE of
+     * its drop-offs completed (the event is sent in all three cases).
+     */
+    outcome?: DropOutcome | null;
 };
 
 export type PaymentReceivedData = {

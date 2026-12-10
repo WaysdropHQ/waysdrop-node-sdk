@@ -25,14 +25,21 @@ export type P2pDeliveryType = "PICKUP" | "DROP_OFF";
 export type DeliveryFeePayer = "CREATOR" | "RECIPIENT" | "SPLIT";
 export type PodRemitTo = "MY_WALLET" | "COURIER_WALLET";
 export type PaymentMethodType = "WALLET" | "CHECKOUT";
+/** The server's `DeliveryStatus` (new values may be added: treat unknown ones as in progress). */
 export type DeliveryStatus =
     | "REQUEST_CREATED"
     | "ASSIGNING"
+    | "REASSIGNING"
+    | "PACKAGE_ASSIGNED"
     | "AWAITING_COLLECTION"
     | "PACKAGE_COLLECTED"
     | "IN_TRANSIT"
     | "DELIVERED"
-    | "CANCELLED";
+    | "CANCELLED"
+    | "ORDER_ASSIGNED"
+    | "ORDER_CONFIRMED"
+    | "ORDER_COLLECTED"
+    | "AWAITING_CONFIRMATION";
 
 export type ApiGetRouteData = {
     origin: RoutePoint;
