@@ -2,6 +2,9 @@
 
 ## 2.1.0 (API 3.0.0)
 
+- Pickup confirmation (#200): the courier holds the code and the pickup contact confirms it. The `delivery.awaiting.collection` webhook's `proofCode` is `string | null` (`null` for a courier pickup) and has a new `collectionConfirmation` field (`CollectionConfirmation`).
+- New `resendCollectionLink(deliveryId)` (`POST /api/deliveries/:id/collection-link`).
+- Docs on `requireCollectionProofCode` / `requireDeliveryProofCode` and on `DeliveryProof.code`. Names and defaults are unchanged.
 - **Multi-stop deliveries:** `quoteMultiStopDelivery(body)` (`POST /api/deliveries/quote`) and `createMultiStopDelivery(body, { idempotencyKey, currency? })` (`POST /api/deliveries`, `Idempotency-Key` required and checked before any request). Strict request types: a quote **or** stops, `WALLET` with `walletCurrency` or `CHECKOUT` with `callbackUrl`, `SCHEDULED` only with a `slot`, and a `CourierChoice` union that requires each mode's id.
 - **Typed errors:** `RecipientPhoneRequiredError` (422 `RECIPIENT_PHONE_REQUIRED`, with `field`, `reason` and `dropoffIndex`), `MULTI_STOP_ERROR_STATUS`, `isWaysdropError(err, code)`, and `WaysdropError.field`, `.reason` and `.retryAfterSeconds` (from `Retry-After`).
 - **Money:** `MoneyWire` / `MoneyInput` in integer minor units (strings), with `parseMinorUnits` (to `bigint`) and `minorUnits` (from `bigint`).
