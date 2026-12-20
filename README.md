@@ -296,6 +296,74 @@ const payment = await client.getPaymentByExternalReference("order-123");
 
 ---
 
+### Storefront (sell your own store on your own site)
+
+`client.storefront` is the Storefront API (`/api/stores`, API 3.1.0): your account's own stores only, secret key only, from your server. Lists are pages of `{ items, page: { limit, nextCursor } }`; pass `nextCursor` back as `cursor`. Money is `{ amountMinor, currency }` (use `parseMinorUnits`). These routes never take the client's `displayCurrency`: pass `currency` where a call has it.
+
+| SDK method                                                        | HTTP                                                  | Returns                       |
+| ----------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------- |
+| `catalogue.listStores(page?)`                                     | `GET /api/stores`                                     | `StorefrontPage<StorefrontStore>` |
+| `catalogue.getStore(storeId)`                                     | `GET /api/stores/{storeId}`                           | `StorefrontStore`             |
+| `catalogue.listBranches(storeId, page?)`                          | `GET .../branches`                                    | `StorefrontPage<StorefrontBranch>` |
+| `catalogue.listProducts(storeId, params?)`                        | `GET .../products`                                    | `StorefrontPage<StorefrontProduct>` |
+| `catalogue.getProduct(storeId, idOrSlug, { currency? })`          | `GET .../products/{idOrSlug}`                         | `StorefrontProduct`           |
+| `catalogue.listOffers(storeId, params?)`                          | `GET .../offers`                                      | `StorefrontPage<StorefrontOffer>` |
+| `catalogue.syncProducts(storeId, body, { idempotencyKey })`       | `POST .../products/sync`                              | `StorefrontProductSyncResult` |
+| `stock.list(storeId, branchId, page?)`                            | `GET .../branches/{branchId}/stock`                   | `StorefrontPage<StorefrontBranchStock>` |
+| `stock.set(storeId, branchId, rows, { idempotencyKey })`          | `PUT .../branches/{branchId}/stock`                   | `StorefrontStockPushResult`   |
+| `shoppers.sendCode(storeId, body)`                                | `POST .../shoppers/login-code`                        | `StorefrontLoginCodeSent`     |
+| `shoppers.verify(storeId, body)`                                  | `POST .../shoppers/verify`                            | `StorefrontShopperSession`    |
+| `shoppers.me(storeId, { shopperToken, limit?, cursor? })`         | `GET .../shoppers/me`                                 | `StorefrontShopper`           |
+| `orders.quote(storeId, body, { shopperToken? })`                  | `POST .../quote`                                      | `StorefrontBagQuote`          |
+| `orders.create(storeId, body, { shopperToken, idempotencyKey })`  | `POST .../orders`                                     | `StorefrontOrderPlaced`       |
+| `orders.get(storeId, orderId, { shopperToken? })`                 | `GET .../orders/{orderId}`                            | `StorefrontOrder`             |
+| `returns.get(storeId, orderId, { shopperToken })`                 | `GET .../orders/{orderId}/return`                     | `StorefrontReturn`            |
+| `returns.quote(storeId, orderId, body, { shopperToken })`         | `POST .../orders/{orderId}/return/quote`              | `StorefrontReturnQuote`       |
+| `returns.book(storeId, orderId, body, { shopperToken, idempotencyKey })` | `POST .../orders/{orderId}/return`             | `StorefrontReturn`            |
+
+A missing shopper token or a malformed `idempotencyKey` rejects with `TypeError` before any request.
+
+```typescript
+import { randomUUID } from "node:crypto";
+import { isWaysdropError } from "@waysdrop/sdk";
+
+const sf = client.storefront;
+const storeId = "0193b2f4-0000-7000-8000-00000000b001";
+
+// Stock: send `expected` (the count you read) so a sale on Waysdrop since then is never undone.
+const pushed = await sf.stock.set(storeId, storeId, [{ sku: "BX-M-BLK", available: 7, expected: 5 }], {
+    idempotencyKey: randomUUID(),
+});
+for (const row of pushed.items) {
+    if (row.status === "CONFLICT") console.log(`row ${row.index}: now ${row.available}, read again`);
+}
+
+// Sign the shopper in, quote, order.
+const sent = await sf.shoppers.sendCode(storeId, { phone: "+2348000000000", shopperIp: req.ip });
+const { shopperToken } = await sf.shoppers.verify(storeId, { phone: "+2348000000000", loginId: sent.loginId, code });
+
+const items = [{ variantId: "0193b2f4-0000-7000-8000-00000000e301", quantity: 1 }];
+const delivery = { method: "DELIVERY", address: { address: "1 Example Road, Ikeja" }, speed: "STANDARD" } as const;
+const quote = await sf.orders.quote(storeId, { items, delivery }, { shopperToken });
+
+const checkoutKey = randomUUID(); // one per checkout, reused on every retry
+try {
+    const placed = await sf.orders.create(
+        storeId,
+        { items, delivery, expectedTotalMinor: quote.expectedTotalMinor, currency: quote.currency,
+          returnUrl: "https://shop.example/thanks", cancelUrl: "https://shop.example/bag" },
+        { shopperToken, idempotencyKey: checkoutKey },
+    );
+    // send the shopper to placed.paymentUrl; on return, read the order: the return is not proof of payment
+} catch (err) {
+    if (isWaysdropError(err, "TOTAL_CHANGED")) {
+        // quote again and show the new total
+    }
+}
+```
+
+Storefront webhooks (v2): `product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`. Narrow a verified, parsed event with `isStorefrontWebhookEvent(event, "inventory.updated")`; on `store.updated`, read every list in `data.object.reload` again.
+
 ### FX
 
 | SDK method                          | HTTP                     | Returns                   |
