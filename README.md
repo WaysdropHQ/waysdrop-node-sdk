@@ -323,6 +323,8 @@ const payment = await client.getPaymentByExternalReference("order-123");
 
 A missing shopper token or a malformed `idempotencyKey` rejects with `TypeError` before any request.
 
+A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` on every call except `catalogue.listStores` (`isWaysdropError(err, "STORE_NOT_TRADING")`).
+
 ```typescript
 import { randomUUID } from "node:crypto";
 import { isWaysdropError } from "@waysdrop/sdk";
