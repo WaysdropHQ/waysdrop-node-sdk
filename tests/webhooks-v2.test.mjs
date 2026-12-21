@@ -195,6 +195,8 @@ test("malformed headers are MALFORMED_HEADER", () => {
         `t=${T},v1=${SIG1.toUpperCase()}`,
         `t=${T},v1=${"z".repeat(64)}`,
         `t=${T},v1=${SIG1},` + "x".repeat(1024),
+        `t=${T},v1=${SIG1},x=\u00e9`, // non-ASCII byte
+        `t=${T},v1=${SIG1},x=` + "\u00e9".repeat(300), // under 1024 characters, over 1024 bytes
     ];
     for (const h of cases) {
         assert.equal(outcome(() => verifyWebhookV2(BODY, h, S1, at(T))), "MALFORMED_HEADER", h);

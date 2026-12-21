@@ -74,6 +74,7 @@ export type VerifyWebhookV2Options = {
 export type RawWebhookBody = string | Buffer | Uint8Array;
 
 const MAX_HEADER_LENGTH = 1024;
+const NON_ASCII = /[^\x00-\x7f]/;
 const MAX_V1_SIGNATURES = 8;
 const TIMESTAMP = /^\d{1,12}$/;
 const V1_HEX = /^[0-9a-f]{64}$/;
@@ -90,11 +91,15 @@ type ParsedHeader = {
  * `v2=`) and v1 values that are not 64 lowercase hex are ignored; at most the
  * first 8 usable v1 values are kept. No whitespace is trimmed. A part without
  * a key (`=` missing or first), a repeated or bad `t`, no `t`, or no usable
- * v1 is malformed. O(header length), bounded by
- * MAX_HEADER_LENGTH.
+ * v1 is malformed, as is any non-ASCII byte or a header over
+ * MAX_HEADER_LENGTH bytes. O(header length), bounded by MAX_HEADER_LENGTH.
  */
 function parseSignatureHeader(header: string): ParsedHeader {
-    if (header.length > MAX_HEADER_LENGTH) malformed();
+    // The server signs ASCII only, so any byte >= 0x80 is not ours. A UTF-16
+    // code unit >= 0x80 is exactly a UTF-8 byte >= 0x80, so this scan is the
+    // byte check; the byte-length bound then covers the whole header.
+    if (NON_ASCII.test(header)) malformed();
+    if (Buffer.byteLength(header, "utf8") > MAX_HEADER_LENGTH) malformed();
     let timestampText: string | undefined;
     const signatures: Buffer[] = [];
     for (const part of header.split(",")) {
