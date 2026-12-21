@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased (API 3.1.0)
+## 2.2.0 (API 3.1.0)
 
 - **Storefront API** as `client.storefront`, grouped as `catalogue` (stores, branches, products, offers, product sync), `stock` (read, and set with `expected`), `shoppers` (sign-in code, verify, `me`), `orders` (quote, create, get) and `returns` (get, quote, book). Types for every request, response and row result (`StorefrontStockRow` and `StorefrontBagItem` name exactly one item; `StorefrontDelivery` refuses a speed on a pickup and needs a date and slot for `SCHEDULED`).
 - The shopper token is passed per call (`{ shopperToken }`, sent as `X-Shopper-Token`); routes that need it reject with `TypeError` without one, before any request. `stock.set`, `catalogue.syncProducts`, `orders.create` and `returns.book` need an `idempotencyKey`, checked the same way.
-- `STOREFRONT_ERROR_STATUS` and `StorefrontErrorCode` (part of `WaysdropErrorCode`, so `isWaysdropError(err, "TOTAL_CHANGED")` narrows).
+- `STOREFRONT_ERROR_STATUS` and `StorefrontErrorCode` (part of `WaysdropErrorCode`, so `isWaysdropError(err, "TOTAL_CHANGED")` narrows). A store that is suspended, inactive or switched off is `403 STORE_NOT_TRADING` on every call except `catalogue.listStores`.
 - Storefront webhook v2 types: `STOREFRONT_WEBHOOK_EVENT_TYPES`, `StorefrontWebhookEvent` and `isStorefrontWebhookEvent`.
 
 ## 2.1.0 (API 3.0.0)
