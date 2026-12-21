@@ -194,7 +194,11 @@ export type StorefrontOffer = {
     maxSpend: MoneyWire | null;
     /** Empty: every product of the store. */
     products: Array<{ id: string; name: string }>;
-    /** PAST_BUYERS: only buyers with a delivered order from this store. */
+    /**
+     * Only these two are listed (offers for one shopper, new customers or the
+     * app only are left out). PAST_BUYERS: only buyers with a delivered order
+     * from this store.
+     */
     audience: "EVERYONE" | "PAST_BUYERS";
     endsAt: string | null;
 };
@@ -218,8 +222,10 @@ type StockRowCount = {
     /** Units that can still be sold (0-1000000). Held units are not part of it. */
     available: number;
     /**
-     * The `available` you last read. Given, the row is set only if the count
-     * is still that; otherwise it comes back `CONFLICT` / `STOCK_CHANGED`.
+     * The `available` you last read, as listed (min(product, variant) for a
+     * variant capped by its product). Given, the row is set only if the listed
+     * `available` is still that, read under the lock; otherwise it comes back
+     * `CONFLICT` / `STOCK_CHANGED`.
      */
     expected?: number;
 };
@@ -248,7 +254,7 @@ export type StorefrontStockResult = {
     /** The row's place in your request, from 0. */
     index: number;
     status: "UPDATED" | "UNCHANGED" | "CONFLICT" | "FAILED";
-    /** The count now; on CONFLICT, the count this push found. */
+    /** The count now; on CONFLICT, the current listed `available`, read under the lock. */
     available: number | null;
     error: { code: StorefrontStockRowErrorCode; message: string } | null;
 };
@@ -917,7 +923,11 @@ export class StorefrontCatalogue {
         return this.send("GET", storePath(storeId, `/products/${seg(idOrSlug)}${qs}`));
     }
 
-    /** Live offers checkout applies by itself (never codes). A page can be short. */
+    /**
+     * Live offers checkout applies by itself and your store pays for (never
+     * codes, never Waysdrop-funded offers). Audiences EVERYONE and PAST_BUYERS
+     * only, so a page can be short.
+     */
     listOffers(
         storeId: string,
         params: ListStorefrontOffersParams = {},
@@ -960,7 +970,7 @@ export class StorefrontStock {
      * `PUT .../branches/{branchId}/stock`: set up to 500 counts, row by row.
      * Send `expected` (the `available` you read) so a sale on Waysdrop since
      * your read is never undone: such a row comes back `CONFLICT` with
-     * `STOCK_CHANGED` and the count found. Use the store id as `branchId`
+     * `STOCK_CHANGED` and the current listed figure. Use the store id as `branchId`
      * for the main store.
      */
     set(
