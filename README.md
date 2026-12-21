@@ -384,6 +384,68 @@ const converted = await client.convertCurrency(100, "USD", "NGN");
 
 Import from `@waysdrop/sdk/webhooks` (or the main package). **Always verify the raw request body** — re-serializing JSON breaks HMAC validation.
 
+An endpoint sends one of two formats. **v2** endpoints (`format: "v2"`, managed under `/v2/webhooks/*`) carry a `Waysdrop-Signature` header and are verified with `verifyWebhookV2` / `constructWebhookEventV2`. **Legacy** endpoints carry `x-waysdrop-signature` and are verified with `verifySignature` (below).
+
+### Webhooks v2
+
+| Function                                                           | Description                                                                 |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `verifyWebhookV2(rawBody, header, secret \| secrets[], opts?)`     | Throws `WebhookSignatureError` unless a signature matches and `t` is fresh  |
+| `constructWebhookEventV2(rawBody, header, secret \| secrets[], opts?)` | The same check, then returns the parsed `WebhookEventV2`               |
+| `isWebhookEventV2(event, type)`                                    | Narrow a verified event by `type`                                           |
+| `isWebhookSignatureError(err, reason?)`                            | Narrow a caught error, optionally to one reason                             |
+
+Header: `Waysdrop-Signature: t=<unix seconds>,v1=<hex>[,v1=<hex>]`, where each `v1` is lowercase hex `HMAC-SHA256(key = your endpoint secret "whsec_…", message = t + "." + rawBody)`. The timestamp is inside the MAC, so a captured request cannot be replayed once it is older than the tolerance (default 300 s either way, set with `opts.toleranceSeconds`; `opts.now` returns unix **seconds**, for tests).
+
+**Secret rotation.** After a rotate, Waysdrop signs with the new and the previous secret (one `v1` each) until the previous one expires. Configure both during the window: `verifyWebhookV2(body, header, [process.env.WH_SECRET, process.env.WH_SECRET_PREVIOUS])`. Empty or unset entries are skipped.
+
+`WebhookSignatureError.reason`, in the order the checks run: `MISSING_HEADER`, `NO_SECRETS`, `MALFORMED_HEADER`, `TIMESTAMP_OUT_OF_TOLERANCE`, `SIGNATURE_MISMATCH`, `INVALID_JSON` (only from `constructWebhookEventV2`). Messages never include the body, the header or a secret. Every secret is compared with every signature in constant time.
+
+```typescript
+import {
+    constructWebhookEventV2,
+    isWebhookSignatureError,
+} from "@waysdrop/sdk/webhooks";
+import express from "express";
+
+app.post(
+    "/webhooks/waysdrop",
+    express.raw({ type: "application/json" }),
+    (req, res) => {
+        let event;
+        try {
+            event = constructWebhookEventV2(
+                req.body, // the raw Buffer
+                req.header("Waysdrop-Signature"),
+                [process.env.WAYSDROP_WEBHOOK_SECRET, process.env.WAYSDROP_WEBHOOK_SECRET_PREVIOUS],
+            );
+        } catch (err) {
+            if (isWebhookSignatureError(err)) {
+                return res.status(400).send(err.reason);
+            }
+            throw err;
+        }
+        // Delivery is at least once: skip an `event.id` you already handled.
+        switch (event.type) {
+            case "delivery.collected":
+                // event.data.object.object === "delivery"
+                break;
+            case "inventory.updated":
+                // fully typed: event.data.object.branchId, .available, ...
+                break;
+            default:
+                // new types are added over time
+                break;
+        }
+        res.status(200).json({ received: true });
+    },
+);
+```
+
+Storefront events carry fully typed objects; every other type types `data.object.object` and `id` and leaves the remaining fields as `unknown` (see `schemas/webhooks/v2/<type>.v1.json`). Money is `{ amountMinor: string, currency }`: parse it with `parseMinorUnits`.
+
+### Legacy webhooks
+
 | Function                                            | Description                                    |
 | --------------------------------------------------- | ---------------------------------------------- |
 | `verifySignature(rawBody, signatureHeader, apiKey)` | Constant-time HMAC-SHA256 check                |

@@ -31,3 +31,15 @@ export type * from "./responses.js";
 export type * from "./webhook-types.js";
 export { parseWebhookEvent, isWebhookEvent } from "./webhook-types.js";
 export { WaysdropClient, verifySignature, parseWebhook } from "./client.js";
+export type * from "./webhooks-v2.js";
+export {
+    WEBHOOK_V2_SIGNATURE_HEADER,
+    WEBHOOK_V2_DEFAULT_TOLERANCE_SECONDS,
+    WEBHOOK_SIGNATURE_ERROR_REASONS,
+    WEBHOOK_V2_EVENT_OBJECT,
+    WebhookSignatureError,
+    isWebhookSignatureError,
+    verifyWebhookV2,
+    constructWebhookEventV2,
+    isWebhookEventV2,
+} from "./webhooks-v2.js";
