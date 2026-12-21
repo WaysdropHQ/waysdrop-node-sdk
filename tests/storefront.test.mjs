@@ -1,0 +1,363 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { WaysdropClient } from "../dist/client.js";
+import {
+    WaysdropError,
+    isWaysdropError,
+    MULTI_STOP_ERROR_STATUS,
+    STOREFRONT_ERROR_STATUS,
+} from "../dist/errors.js";
+import {
+    STOREFRONT_WEBHOOK_EVENT_TYPES,
+    isStorefrontWebhookEvent,
+} from "../dist/storefront.js";
+
+const API_KEY = "wsp_staging_" + "a".repeat(64);
+const BASE = "https://staging-api.waysdrop.com";
+const STORE = "0193b2f4-0000-7000-8000-00000000b001";
+const BRANCH = "0193b2f4-0000-7000-8000-00000000b002";
+const ORDER = "0193b2f4-0000-7000-8000-00000000f001";
+const TOKEN = "shopper-token-example";
+const money = (amountMinor, currency = "NGN") => ({ amountMinor, currency });
+
+/** A fetch that answers `status` + `payload` (legacy envelope on 2xx) and records each call. */
+function stubFetch(status, payload, headers = {}) {
+    const calls = [];
+    const fn = async (url, init) => {
+        calls.push({ url: new URL(url), init });
+        const body =
+            status < 300 ? { success: true, message: "OK", data: payload } : payload;
+        return new Response(JSON.stringify(body), {
+            status,
+            headers: { "Content-Type": "application/json", ...headers },
+        });
+    };
+    return { fn, calls };
+}
+
+const client = (fetchFn, extra = {}) =>
+    new WaysdropClient({ apiKey: API_KEY, fetch: fetchFn, ...extra });
+
+/** The `/api/stores` error body: legacy shape, machine code in `details.code`. */
+const apiError = (statusCode, message, details, path) => ({
+    statusCode,
+    correlationId: "corr-1",
+    method: "POST",
+    timestamp: "2026-12-21T10:00:00.000Z",
+    path,
+    message,
+    details,
+});
+
+const page = (items) => ({ items, page: { limit: 20, nextCursor: null } });
+
+test("catalogue reads hit the right paths and never add the display currency", async () => {
+    const { fn, calls } = stubFetch(200, page([]));
+    const c = client(fn, { displayCurrency: "USD" });
+
+    await c.storefront.catalogue.listStores({ limit: 5, cursor: "abc_-1" });
+    await c.storefront.catalogue.getStore(STORE);
+    await c.storefront.catalogue.listBranches(STORE);
+    await c.storefront.catalogue.listOffers(STORE, { currency: "GHS" });
+    await c.storefront.stock.list(STORE, BRANCH, { limit: 50 });
+
+    const got = calls.map((x) => `${x.init.method} ${x.url.pathname}${x.url.search}`);
+    assert.deepEqual(got, [
+        "GET /api/stores?limit=5&cursor=abc_-1",
+        `GET /api/stores/${STORE}`,
+        `GET /api/stores/${STORE}/branches`,
+        `GET /api/stores/${STORE}/offers?currency=GHS`,
+        `GET /api/stores/${STORE}/branches/${BRANCH}/stock?limit=50`,
+    ]);
+    for (const call of calls) {
+        assert.equal(call.init.headers["api-key"], API_KEY);
+        assert.equal(call.init.headers["X-Shopper-Token"], undefined);
+        assert.equal(call.init.body, undefined);
+    }
+});
+
+test("listProducts encodes tag (repeated), ids (comma list) and updatedSince", async () => {
+    const { fn, calls } = stubFetch(200, page([]));
+    await client(fn).storefront.catalogue.listProducts(STORE, {
+        q: "trail shoe",
+        category: "Shoes",
+        tags: [
+            { key: "range", value: "Active" },
+            { key: "fit", value: "Wide & long" },
+        ],
+        ids: ["0193b2f4-0000-7000-8000-00000000e201", "0193b2f4-0000-7000-8000-00000000e202"],
+        updatedSince: new Date("2026-12-01T00:00:00.000Z"),
+        currency: "NGN",
+        limit: 10,
+    });
+    const q = calls[0].url.searchParams;
+    assert.equal(calls[0].url.pathname, `/api/stores/${STORE}/products`);
+    assert.equal(q.get("q"), "trail shoe");
+    assert.deepEqual(q.getAll("tag"), ["range=Active", "fit=Wide & long"]);
+    assert.equal(
+        q.get("ids"),
+        "0193b2f4-0000-7000-8000-00000000e201,0193b2f4-0000-7000-8000-00000000e202",
+    );
+    assert.equal(q.get("updatedSince"), "2026-12-01T00:00:00.000Z");
+    assert.equal(q.get("limit"), "10");
+    assert.equal(q.get("currency"), "NGN");
+});
+
+test("getProduct escapes the id or slug", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    await client(fn).storefront.catalogue.getProduct(STORE, "trail shoe/2", { currency: "NGN" });
+    assert.equal(
+        calls[0].url.pathname,
+        `/api/stores/${STORE}/products/trail%20shoe%2F2`,
+    );
+    assert.equal(calls[0].url.search, "?currency=NGN");
+});
+
+test("stock.set sends PUT { items } with the Idempotency-Key and returns the row results", async () => {
+    const result = {
+        updated: 1,
+        unchanged: 0,
+        conflicts: 1,
+        failed: 0,
+        items: [
+            { index: 0, status: "UPDATED", available: 7, error: null },
+            {
+                index: 1,
+                status: "CONFLICT",
+                available: 2,
+                error: { code: "STOCK_CHANGED", message: "The count changed." },
+            },
+        ],
+    };
+    const { fn, calls } = stubFetch(200, result);
+    const items = [
+        { sku: "BX-M-BLK", available: 7, expected: 5 },
+        { variantId: "0193b2f4-0000-7000-8000-00000000e301", available: 4, expected: 3 },
+    ];
+    const out = await client(fn).storefront.stock.set(STORE, BRANCH, items, {
+        idempotencyKey: "stock-2026-12-21T10:00",
+    });
+    assert.deepEqual(out, result);
+    assert.equal(calls[0].init.method, "PUT");
+    assert.equal(calls[0].url.pathname, `/api/stores/${STORE}/branches/${BRANCH}/stock`);
+    assert.equal(calls[0].url.search, "");
+    assert.equal(calls[0].init.headers["Idempotency-Key"], "stock-2026-12-21T10:00");
+    assert.deepEqual(JSON.parse(calls[0].init.body), { items });
+});
+
+test("syncProducts posts the body with the Idempotency-Key", async () => {
+    const { fn, calls } = stubFetch(200, { created: 0, updated: 0, unchanged: 0, failed: 0, items: [] });
+    const body = { products: [{ sku: "BX-M-BLK", name: "Trail shoe", price: money("2500000") }] };
+    await client(fn).storefront.catalogue.syncProducts(STORE, body, { idempotencyKey: "sync-1" });
+    assert.equal(calls[0].init.method, "POST");
+    assert.equal(calls[0].url.pathname, `/api/stores/${STORE}/products/sync`);
+    assert.equal(calls[0].init.headers["Idempotency-Key"], "sync-1");
+    assert.deepEqual(JSON.parse(calls[0].init.body), body);
+});
+
+test("a missing or malformed Idempotency-Key rejects before any request", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    const sf = client(fn).storefront;
+    const bad = [undefined, "", "has space", "x".repeat(256), "é"];
+    for (const idempotencyKey of bad) {
+        await assert.rejects(
+            sf.stock.set(STORE, BRANCH, [{ sku: "A", available: 1 }], { idempotencyKey }),
+            TypeError,
+        );
+        await assert.rejects(
+            sf.orders.create(STORE, {}, { shopperToken: TOKEN, idempotencyKey }),
+            TypeError,
+        );
+        await assert.rejects(
+            sf.returns.book(STORE, ORDER, {}, { shopperToken: TOKEN, idempotencyKey }),
+            TypeError,
+        );
+    }
+    await assert.rejects(sf.catalogue.syncProducts(STORE, { products: [] }), TypeError);
+    assert.equal(calls.length, 0);
+});
+
+test("shopper sign-in: send code, verify, then me with the token header", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    const sf = client(fn).storefront;
+    await sf.shoppers.sendCode(STORE, { phone: "+2348000000000", shopperIp: "203.0.113.7" });
+    await sf.shoppers.verify(STORE, { phone: "+2348000000000", loginId: "login-1", code: "123456" });
+    await sf.shoppers.me(STORE, { shopperToken: TOKEN, limit: 5 });
+
+    assert.deepEqual(
+        calls.map((x) => `${x.init.method} ${x.url.pathname}${x.url.search}`),
+        [
+            `POST /api/stores/${STORE}/shoppers/login-code`,
+            `POST /api/stores/${STORE}/shoppers/verify`,
+            `GET /api/stores/${STORE}/shoppers/me?limit=5`,
+        ],
+    );
+    assert.equal(calls[0].init.headers["X-Shopper-Token"], undefined);
+    assert.equal(calls[2].init.headers["X-Shopper-Token"], TOKEN);
+    // The token is a header, never part of the URL.
+    assert.ok(!calls[2].url.href.includes(TOKEN));
+});
+
+test("routes that need a shopper reject without a token, before any request", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    const sf = client(fn).storefront;
+    await assert.rejects(sf.shoppers.me(STORE, {}), TypeError);
+    await assert.rejects(sf.shoppers.me(STORE, { shopperToken: "" }), TypeError);
+    await assert.rejects(
+        sf.orders.create(STORE, {}, { idempotencyKey: "k1" }),
+        TypeError,
+    );
+    await assert.rejects(sf.returns.get(STORE, ORDER, {}), TypeError);
+    await assert.rejects(sf.returns.quote(STORE, ORDER, {}, {}), TypeError);
+    assert.equal(calls.length, 0);
+});
+
+test("quote and order reads take the token only when given", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    const sf = client(fn).storefront;
+    const bag = { items: [{ variantId: "v1", quantity: 2 }], delivery: { method: "PICKUP" } };
+    await sf.orders.quote(STORE, bag);
+    await sf.orders.quote(STORE, bag, { shopperToken: TOKEN });
+    await sf.orders.get(STORE, ORDER);
+    await sf.orders.get(STORE, ORDER, { shopperToken: TOKEN });
+
+    assert.deepEqual(
+        calls.map((x) => x.init.headers["X-Shopper-Token"]),
+        [undefined, TOKEN, undefined, TOKEN],
+    );
+    assert.equal(calls[0].url.pathname, `/api/stores/${STORE}/quote`);
+    assert.equal(calls[2].url.pathname, `/api/stores/${STORE}/orders/${ORDER}`);
+    assert.deepEqual(JSON.parse(calls[0].init.body), bag);
+});
+
+test("orders.create sends both headers and the body as given", async () => {
+    const placed = {
+        orders: [],
+        total: money("2650000"),
+        dueNow: money("2650000"),
+        dueOnDelivery: money("0"),
+        paymentUrl: "https://pay.example/checkout/abc",
+        cancelUrlUsed: true,
+        payBefore: "2026-12-21T10:30:00.000Z",
+    };
+    const { fn, calls } = stubFetch(201, placed);
+    const body = {
+        items: [{ variantId: "v1", quantity: 1 }],
+        delivery: { method: "DELIVERY", address: { address: "1 Example Road" }, speed: "STANDARD" },
+        expectedTotalMinor: "2650000",
+        currency: "NGN",
+        returnUrl: "https://shop.example/thanks",
+        cancelUrl: "https://shop.example/bag",
+    };
+    const out = await client(fn).storefront.orders.create(STORE, body, {
+        shopperToken: TOKEN,
+        idempotencyKey: "checkout-7f3a",
+    });
+    assert.deepEqual(out, placed);
+    assert.equal(calls[0].init.method, "POST");
+    assert.equal(calls[0].url.pathname, `/api/stores/${STORE}/orders`);
+    assert.equal(calls[0].init.headers["X-Shopper-Token"], TOKEN);
+    assert.equal(calls[0].init.headers["Idempotency-Key"], "checkout-7f3a");
+    assert.deepEqual(JSON.parse(calls[0].init.body), body);
+});
+
+test("returns: status, quote and book paths", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    const sf = client(fn).storefront;
+    await sf.returns.get(STORE, ORDER, { shopperToken: TOKEN });
+    await sf.returns.quote(
+        STORE,
+        ORDER,
+        { items: [{ orderItemId: "i1", quantity: 1 }], reason: "DAMAGED" },
+        { shopperToken: TOKEN },
+    );
+    await sf.returns.book(
+        STORE,
+        ORDER,
+        { quoteId: "q1", reason: "DAMAGED" },
+        { shopperToken: TOKEN, idempotencyKey: "return-q1" },
+    );
+    assert.deepEqual(
+        calls.map((x) => `${x.init.method} ${x.url.pathname}`),
+        [
+            `GET /api/stores/${STORE}/orders/${ORDER}/return`,
+            `POST /api/stores/${STORE}/orders/${ORDER}/return/quote`,
+            `POST /api/stores/${STORE}/orders/${ORDER}/return`,
+        ],
+    );
+    assert.equal(calls[2].init.headers["Idempotency-Key"], "return-q1");
+    for (const call of calls) assert.equal(call.init.headers["X-Shopper-Token"], TOKEN);
+});
+
+test("errors: details.code, extras and Retry-After come through", async () => {
+    const path = `/api/stores/${STORE}/orders`;
+    const { fn } = stubFetch(
+        409,
+        apiError(409, "The total changed.", { code: "TOTAL_CHANGED", total: money("2700000") }, path),
+    );
+    await assert.rejects(
+        client(fn).storefront.orders.create(
+            STORE,
+            {},
+            { shopperToken: TOKEN, idempotencyKey: "k" },
+        ),
+        (err) => {
+            assert.ok(err instanceof WaysdropError);
+            assert.ok(isWaysdropError(err, "TOTAL_CHANGED"));
+            assert.equal(err.statusCode, 409);
+            assert.deepEqual(err.details.total, money("2700000"));
+            assert.equal(err.path, path);
+            return true;
+        },
+    );
+
+    const limited = stubFetch(
+        429,
+        apiError(429, "Too many codes.", { code: "LOGIN_RATE_LIMITED" }, path),
+        { "Retry-After": "60" },
+    );
+    await assert.rejects(
+        client(limited.fn).storefront.shoppers.sendCode(STORE, { email: "shopper@example.com" }),
+        (err) => err.code === "LOGIN_RATE_LIMITED" && err.retryAfterSeconds === 60,
+    );
+});
+
+test("STOREFRONT_ERROR_STATUS agrees with MULTI_STOP_ERROR_STATUS on shared codes", () => {
+    for (const [code, status] of Object.entries(STOREFRONT_ERROR_STATUS)) {
+        assert.ok(Number.isInteger(status) && status >= 400 && status < 600, code);
+        if (code in MULTI_STOP_ERROR_STATUS) {
+            assert.equal(MULTI_STOP_ERROR_STATUS[code], status, code);
+        }
+    }
+    assert.equal(STOREFRONT_ERROR_STATUS.SHOPPER_TOKEN_INVALID, 401);
+    assert.equal(STOREFRONT_ERROR_STATUS.STORE_NOT_TRADING, 403);
+    assert.equal(STOREFRONT_ERROR_STATUS.PAYMENT_START_FAILED, 503);
+    // Checkout confirm and buy-now session create answer 409, not 422.
+    assert.equal(STOREFRONT_ERROR_STATUS.INSUFFICIENT_STOCK, 409);
+});
+
+test("isStorefrontWebhookEvent narrows by type", () => {
+    assert.deepEqual(STOREFRONT_WEBHOOK_EVENT_TYPES, [
+        "product.updated",
+        "product.deleted",
+        "inventory.updated",
+        "offer.updated",
+        "store.updated",
+    ]);
+    const evt = {
+        id: "evt_1",
+        type: "store.updated",
+        apiVersion: "2026-11-25",
+        createdAt: "2026-12-21T10:00:00.000Z",
+        livemode: false,
+        account: { id: "acc" },
+        sequence: 3,
+        data: { object: { object: "store", id: STORE, name: null, reload: ["inventory"], updatedAt: "2026-12-21T10:00:00.000Z" } },
+    };
+    assert.equal(isStorefrontWebhookEvent(evt), true);
+    assert.equal(isStorefrontWebhookEvent(evt, "store.updated"), true);
+    assert.equal(isStorefrontWebhookEvent(evt, "offer.updated"), false);
+    assert.equal(isStorefrontWebhookEvent({ ...evt, type: "order.created" }), false);
+    assert.equal(isStorefrontWebhookEvent(null), false);
+    assert.equal(isStorefrontWebhookEvent("store.updated"), false);
+});

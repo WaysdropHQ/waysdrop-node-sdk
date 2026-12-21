@@ -7,6 +7,7 @@ export {
     isWaysdropError,
     DROP_CODE_UNREACHABLE,
     MULTI_STOP_ERROR_STATUS,
+    STOREFRONT_ERROR_STATUS,
     RecipientPhoneRequiredError,
 } from "./errors.js";
 export type {
@@ -14,10 +15,17 @@ export type {
     WaysdropErrorCode,
     PackageErrorCode,
     MultiStopErrorCode,
+    StorefrontErrorCode,
 } from "./errors.js";
 export { parseMinorUnits, minorUnits } from "./money.js";
 export type { MoneyWire, MoneyInput } from "./money.js";
 export type * from "./multi-stop.js";
+export type * from "./storefront.js";
+export {
+    StorefrontApi,
+    STOREFRONT_WEBHOOK_EVENT_TYPES,
+    isStorefrontWebhookEvent,
+} from "./storefront.js";
 export type * from "./types.js";
 export type * from "./responses.js";
 export type * from "./webhook-types.js";

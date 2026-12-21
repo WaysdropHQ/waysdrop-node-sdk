@@ -1,0 +1,117 @@
+/**
+ * Compile-time checks: the Storefront types accept what the server accepts
+ * and refuse, at compile time, what it refuses. Each `@ts-expect-error`
+ * fails the build if the line beneath it ever starts to compile.
+ */
+import type {
+    StorefrontDelivery,
+    StorefrontBagItem,
+    StorefrontContact,
+    StorefrontStockRow,
+    StorefrontWebhookEvent,
+    StorefrontCreateOrderRequest,
+} from "../../src/index.js";
+import {
+    WaysdropClient,
+    isWaysdropError,
+    isStorefrontWebhookEvent,
+} from "../../src/index.js";
+
+// Stock rows name exactly one item.
+export const bySku: StorefrontStockRow = { sku: "A", available: 3, expected: 2 };
+export const byVariant: StorefrontStockRow = { variantId: "v", available: 0 };
+// @ts-expect-error two identifiers on one row (ONE_IDENTIFIER)
+export const twoIds: StorefrontStockRow = { sku: "A", variantId: "v", available: 1 };
+// @ts-expect-error no identifier
+export const noId: StorefrontStockRow = { available: 1 };
+
+// Bag items: a variant, or a product without variants.
+export const variantItem: StorefrontBagItem = { variantId: "v", quantity: 1 };
+export const productItem: StorefrontBagItem = { productId: "p", quantity: 2 };
+// @ts-expect-error neither (ITEM_REQUIRED)
+export const noItem: StorefrontBagItem = { quantity: 1 };
+
+// Delivery: pickup takes a branch only; SCHEDULED needs date and slot.
+export const pickup: StorefrontDelivery = { method: "PICKUP", branchId: "b" };
+export const standard: StorefrontDelivery = { method: "DELIVERY", speed: "STANDARD" };
+export const scheduled: StorefrontDelivery = {
+    method: "DELIVERY",
+    speed: "SCHEDULED",
+    date: "2026-12-22",
+    slot: "10:00 - 12:00",
+};
+// @ts-expect-error SCHEDULED without a slot
+export const noSlot: StorefrontDelivery = { method: "DELIVERY", speed: "SCHEDULED", date: "2026-12-22" };
+// @ts-expect-error a speed on a pickup (DELIVERY_OPTIONS_INVALID)
+export const pickupSpeed: StorefrontDelivery = { method: "PICKUP", speed: "STANDARD" };
+// @ts-expect-error a date without SCHEDULED
+export const stdDate: StorefrontDelivery = { method: "DELIVERY", speed: "STANDARD", date: "2026-12-22", slot: "x" };
+
+// Sign-in: exactly one of phone and email (CONTACT_REQUIRED).
+export const phone: StorefrontContact = { phone: "+2348000000000" };
+export const email: StorefrontContact = { email: "shopper@example.com" };
+// @ts-expect-error both
+export const both: StorefrontContact = { phone: "+2348000000000", email: "shopper@example.com" };
+
+// An order needs the quoted total and currency.
+// @ts-expect-error expectedTotalMinor missing
+export const noTotal: StorefrontCreateOrderRequest = {
+    items: [variantItem],
+    delivery: pickup,
+    currency: "NGN",
+    returnUrl: "https://shop.example/thanks",
+    cancelUrl: "https://shop.example/bag",
+};
+
+export async function calls(client: WaysdropClient): Promise<void> {
+    const sf = client.storefront;
+    // @ts-expect-error the shopper token is required on orders.create
+    await sf.orders.create("s", {} as StorefrontCreateOrderRequest, { idempotencyKey: "k" });
+    // @ts-expect-error the idempotency key is required on stock.set
+    await sf.stock.set("s", "b", [bySku], {});
+    await sf.orders.get("s", "o"); // the token is optional on order reads
+    const quote = await sf.orders.quote("s", { items: [variantItem] });
+    const total: string = quote.expectedTotalMinor;
+    void total;
+
+    try {
+        await sf.shoppers.me("s", { shopperToken: "t" });
+    } catch (err) {
+        if (isWaysdropError(err, "SHOPPER_TOKEN_INVALID")) {
+            const code: "SHOPPER_TOKEN_INVALID" = err.code;
+            void code;
+        }
+    }
+}
+
+// Webhook payloads narrow by type.
+export function onEvent(raw: unknown): void {
+    if (isStorefrontWebhookEvent(raw, "inventory.updated")) {
+        const branch: string = raw.data.object.branchId;
+        const n: number | null = raw.data.object.available;
+        void branch;
+        void n;
+    }
+    if (isStorefrontWebhookEvent(raw, "product.deleted")) {
+        const s: "DELETED" = raw.data.object.status;
+        void s;
+    }
+}
+
+export function exhaustive(e: StorefrontWebhookEvent): string {
+    switch (e.type) {
+        case "product.updated":
+        case "product.deleted":
+            return e.data.object.status;
+        case "inventory.updated":
+            return e.data.object.stockState;
+        case "offer.updated":
+            return String(e.data.object.live);
+        case "store.updated":
+            return e.data.object.reload.join(",");
+        default: {
+            const never: never = e;
+            return never;
+        }
+    }
+}

@@ -35,6 +35,7 @@ import type {
     CreateMultiStopDeliveryOptions,
 } from "./multi-stop.js";
 import crypto from "node:crypto";
+import { StorefrontApi } from "./storefront.js";
 import { inferBaseUrl, validateApiKey, toWaysdropError } from "./errors.js";
 
 type QueryParams = Record<string, string | number | undefined>;
@@ -56,6 +57,13 @@ export class WaysdropClient {
     private readonly correlationId?: string;
     private readonly fetchFn: typeof fetch;
 
+    /**
+     * The Storefront API (`/api/stores`): sell your own stores on your own
+     * site. Secret key only. These routes never take the client's
+     * `displayCurrency`: pass `currency` where a call offers it.
+     */
+    readonly storefront: StorefrontApi;
+
     constructor(options: WaysdropClientOptions) {
         validateApiKey(options.apiKey);
         this.apiKey = options.apiKey;
@@ -66,6 +74,9 @@ export class WaysdropClient {
         this.displayCurrency = options.displayCurrency;
         this.correlationId = options.correlationId;
         this.fetchFn = options.fetch ?? fetch;
+        this.storefront = new StorefrontApi((method, path, body, headers) =>
+            this.request(method, path, body, headers),
+        );
     }
 
     listCountries(
