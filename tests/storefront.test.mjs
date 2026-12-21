@@ -332,6 +332,8 @@ test("STOREFRONT_ERROR_STATUS agrees with MULTI_STOP_ERROR_STATUS on shared code
     assert.equal(STOREFRONT_ERROR_STATUS.SHOPPER_TOKEN_INVALID, 401);
     assert.equal(STOREFRONT_ERROR_STATUS.STORE_NOT_TRADING, 403);
     assert.equal(STOREFRONT_ERROR_STATUS.PAYMENT_START_FAILED, 503);
+    // Checkout confirm and buy-now session create answer 409, not 422.
+    assert.equal(STOREFRONT_ERROR_STATUS.INSUFFICIENT_STOCK, 409);
 });
 
 test("isStorefrontWebhookEvent narrows by type", () => {
