@@ -156,7 +156,7 @@ const packages = await client.listPackages("NGN");
 
 | SDK method                               | HTTP                           | Returns                  |
 | ---------------------------------------- | ------------------------------ | ------------------------ |
-| `createDeliveryRequest(body, currency?)` | `POST /api/request`            | `CreateDeliveryResponse` |
+| `createDeliveryRequest(body, currency?, { idempotencyKey? })` | `POST /api/request`            | `CreateDeliveryResponse` |
 | `cancelDeliveryRequest(deliveryId)`      | `POST /api/request/:id/cancel` | `CancelDeliveryResponse` |
 | `listDeliveries(params?)`                | `GET /api/deliveries`          | `ListDeliveriesResponse` |
 | `getDelivery(deliveryId, currency?)`     | `GET /api/deliveries/:id`      | `DeliveryDetail`         |
@@ -176,6 +176,7 @@ const created = await client.createDeliveryRequest(
         paymentMethodType: "WALLET",
     },
     "NGN",
+    { idempotencyKey: order.waysdropKey }, // optional: one per delivery, the same on every retry
 );
 // created.trackingId via created.delivery, checkout fields if CHECKOUT
 

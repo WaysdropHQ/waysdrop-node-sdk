@@ -320,6 +320,43 @@ for (const bad of ["", "has space", "x".repeat(256), "emoji-✓", undefined]) {
     });
 }
 
+// ---------------------------------------------------------------- POST /api/request
+
+const REQUEST = { origin: "Ikeja, Lagos", destination: "Lekki, Lagos", packagesId: ["pkg-1"] };
+const CREATED = { id: "p2p-1", status: "PENDING", deliveryId: "d-1" };
+
+test("createDeliveryRequest sends its optional Idempotency-Key, body and currency", async () => {
+    const { fn, calls } = stubFetch(201, ok(CREATED));
+    const client = new WaysdropClient({ apiKey: API_KEY, fetch: fn });
+    const out = await client.createDeliveryRequest(REQUEST, "NGN", { idempotencyKey: "order-48291" });
+    assert.equal(calls[0].url, `${BASE}/api/request?currency=NGN`);
+    assert.equal(calls[0].init.headers["Idempotency-Key"], "order-48291");
+    assert.deepEqual(JSON.parse(calls[0].init.body), { ...REQUEST, currency: "NGN" });
+    assert.equal(out.deliveryId, "d-1");
+});
+
+test("createDeliveryRequest without a key sends no Idempotency-Key", async () => {
+    const { fn, calls } = stubFetch(201, ok(CREATED));
+    const client = new WaysdropClient({ apiKey: API_KEY, fetch: fn });
+    await client.createDeliveryRequest(REQUEST);
+    await client.createDeliveryRequest(REQUEST, undefined, { idempotencyKey: undefined });
+    assert.equal(calls.length, 2);
+    for (const { url, init } of calls) {
+        assert.equal(url, `${BASE}/api/request`);
+        assert.equal("Idempotency-Key" in init.headers, false);
+        assert.deepEqual(JSON.parse(init.body), REQUEST);
+    }
+});
+
+for (const bad of ["", "has space", "x".repeat(256), "emoji-✓", null]) {
+    test(`createDeliveryRequest refuses idempotency key ${JSON.stringify(bad)} before any request`, async () => {
+        const { fn, calls } = stubFetch(201, ok(CREATED));
+        const client = new WaysdropClient({ apiKey: API_KEY, fetch: fn });
+        await assert.rejects(client.createDeliveryRequest(REQUEST, undefined, { idempotencyKey: bad }), TypeError);
+        assert.equal(calls.length, 0);
+    });
+}
+
 // ---------------------------------------------------------------- errors
 
 test("422 RECIPIENT_PHONE_REQUIRED is a RecipientPhoneRequiredError naming the drop-off", async () => {

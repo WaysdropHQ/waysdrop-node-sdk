@@ -129,6 +129,15 @@ export type ApiEditPackage = PackageFields & {
     weight?: PackageWeightInput;
 };
 
+/** Per-call options of `createDeliveryRequest`. */
+export type CreateDeliveryRequestOptions = {
+    /**
+     * Makes a retry safe: 1 to 255 characters of `[A-Za-z0-9_.:-]`. Use one per
+     * delivery and the same one on every retry of it.
+     */
+    idempotencyKey?: string;
+};
+
 export type ApiCreateOrEditPackage = ApiCreatePackage | ApiEditPackage;
 
 export type ApiCreatePaymentCheckout = {

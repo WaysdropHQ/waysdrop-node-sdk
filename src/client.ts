@@ -26,6 +26,7 @@ import type {
     ApiCreateOrEditPackage,
     ApiCreatePaymentCheckout,
     ApiCreateDeliveryRequest,
+    CreateDeliveryRequestOptions,
 } from "./types.js";
 import type {
     MultiStopQuote,
@@ -42,6 +43,11 @@ type QueryParams = Record<string, string | number | undefined>;
 
 /** The server's `Idempotency-Key` rule. */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{1,255}$/;
+const BAD_IDEMPOTENCY_KEY =
+    "idempotencyKey must be 1-255 characters of letters, digits and _ . : -";
+
+const isIdempotencyKey = (key: unknown): key is string =>
+    typeof key === "string" && IDEMPOTENCY_KEY.test(key);
 
 /** Seconds of a delta-seconds `Retry-After`, else undefined (HTTP dates are ignored). */
 function retryAfterSeconds(header: string | null): number | undefined {
@@ -112,14 +118,28 @@ export class WaysdropClient {
         );
     }
 
+    /**
+     * `POST /api/request`: create a delivery. Pass `idempotencyKey` to make a
+     * retry safe: use one per delivery and send the same one on every retry. A
+     * repeat returns the first delivery and charges nothing again; without a
+     * key every call creates one. A malformed key rejects with `TypeError`
+     * before any request.
+     */
     createDeliveryRequest(
         body: ApiCreateDeliveryRequest,
         currency?: string,
+        options: CreateDeliveryRequestOptions = {},
     ): Promise<CreateDeliveryResponse> {
-        return this.post(
-            "/api/request",
+        const key = options.idempotencyKey;
+        if (key !== undefined && !isIdempotencyKey(key)) {
+            return Promise.reject(new TypeError(BAD_IDEMPOTENCY_KEY));
+        }
+        const qs = this.buildQuery({}, currency);
+        return this.request<CreateDeliveryResponse>(
+            "POST",
+            `/api/request${qs}`,
             this.withCurrency(body, currency),
-            currency,
+            key === undefined ? {} : { "Idempotency-Key": key },
         );
     }
 
@@ -236,13 +256,9 @@ export class WaysdropClient {
         options: CreateMultiStopDeliveryOptions,
     ): Promise<MultiStopDeliveryResult> {
         const key = options.idempotencyKey;
-        if (typeof key !== "string" || !IDEMPOTENCY_KEY.test(key)) {
+        if (!isIdempotencyKey(key)) {
             // Rejected, not thrown: callers chaining `.catch` see it too.
-            return Promise.reject(
-                new TypeError(
-                    "idempotencyKey must be 1-255 characters of letters, digits and _ . : -",
-                ),
-            );
+            return Promise.reject(new TypeError(BAD_IDEMPOTENCY_KEY));
         }
         const qs = this.buildQuery({}, options.currency);
         return this.request<MultiStopDeliveryResult>(
