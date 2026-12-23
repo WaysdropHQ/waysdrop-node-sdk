@@ -318,6 +318,11 @@ const payment = await client.getPaymentByExternalReference("order-123");
 | `orders.quote(storeId, body, { shopperToken? })`                  | `POST .../quote`                                      | `StorefrontBagQuote`          |
 | `orders.create(storeId, body, { shopperToken, idempotencyKey })`  | `POST .../orders`                                     | `StorefrontOrderPlaced`       |
 | `orders.get(storeId, orderId, { shopperToken? })`                 | `GET .../orders/{orderId}`                            | `StorefrontOrder`             |
+| `priceOffers.bounds(storeId, item, { shopperToken })`             | `GET .../price-offers/bounds`                         | `StorefrontPriceOfferBounds`  |
+| `priceOffers.make(storeId, body, { shopperToken, idempotencyKey })` | `POST .../price-offers`                             | `StorefrontPriceOffer`        |
+| `priceOffers.list(storeId, { shopperToken, limit?, cursor? })`    | `GET .../price-offers`                                | `StorefrontPage<StorefrontPriceOffer>` |
+| `priceOffers.get(storeId, offerId, { shopperToken })`             | `GET .../price-offers/{offerId}`                      | `StorefrontPriceOffer`        |
+| `priceOffers.accept` / `counter` / `decline` / `withdraw`         | `POST .../price-offers/{offerId}/...`                 | `StorefrontPriceOffer`        |
 | `returns.get(storeId, orderId, { shopperToken })`                 | `GET .../orders/{orderId}/return`                     | `StorefrontReturn`            |
 | `returns.quote(storeId, orderId, body, { shopperToken })`         | `POST .../orders/{orderId}/return/quote`              | `StorefrontReturnQuote`       |
 | `returns.book(storeId, orderId, body, { shopperToken, idempotencyKey })` | `POST .../orders/{orderId}/return`             | `StorefrontReturn`            |
@@ -365,7 +370,7 @@ try {
 }
 ```
 
-Storefront webhooks (v2): `product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`. Narrow a verified, parsed event with `isStorefrontWebhookEvent(event, "inventory.updated")`; on `store.updated`, read every list in `data.object.reload` again.
+Storefront webhooks (v2): `product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`, `price_offer.updated`. Narrow a verified, parsed event with `isStorefrontWebhookEvent(event, "inventory.updated")`; on `store.updated`, read every list in `data.object.reload` again.
 
 ### FX
 

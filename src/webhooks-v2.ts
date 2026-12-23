@@ -272,6 +272,7 @@ export const WEBHOOK_V2_EVENT_OBJECT = {
     "inventory.updated": "inventory",
     "offer.updated": "offer",
     "store.updated": "store",
+    "price_offer.updated": "price_offer",
 } as const;
 
 export type WebhookEventTypeV2 = keyof typeof WEBHOOK_V2_EVENT_OBJECT;
