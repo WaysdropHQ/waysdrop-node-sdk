@@ -289,6 +289,61 @@ test("returns: status, quote and book paths", async () => {
     for (const call of calls) assert.equal(call.init.headers["X-Shopper-Token"], TOKEN);
 });
 
+test("price offers: paths, headers and bodies", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    const po = client(fn).storefront.priceOffers;
+    const OFFER = "0193b2f4-0000-7000-8000-00000000f401";
+    const shopper = { shopperToken: TOKEN };
+    const write = { ...shopper, idempotencyKey: "offer-1" };
+    await po.bounds(STORE, { variantId: "v1", quantity: 2 }, shopper);
+    await po.list(STORE, { ...shopper, limit: 5 });
+    await po.get(STORE, OFFER, shopper);
+    await po.make(STORE, { variantId: "v1", quantity: 2, unitPriceMinor: "900000" }, write);
+    await po.accept(STORE, OFFER, write);
+    await po.counter(STORE, OFFER, "950000", write);
+    await po.decline(STORE, OFFER, {}, write);
+    await po.withdraw(STORE, OFFER, write);
+    const at = `/api/stores/${STORE}/price-offers`;
+    assert.deepEqual(
+        calls.map((x) => `${x.init.method} ${x.url.pathname}${x.url.search}`),
+        [
+            `GET ${at}/bounds?variantId=v1&quantity=2`,
+            `GET ${at}?limit=5`,
+            `GET ${at}/${OFFER}`,
+            `POST ${at}`,
+            `POST ${at}/${OFFER}/accept`,
+            `POST ${at}/${OFFER}/counter`,
+            `POST ${at}/${OFFER}/decline`,
+            `POST ${at}/${OFFER}/withdraw`,
+        ],
+    );
+    for (const call of calls) assert.equal(call.init.headers["X-Shopper-Token"], TOKEN);
+    assert.deepEqual(
+        calls.map((x) => x.init.headers["Idempotency-Key"]),
+        [undefined, undefined, undefined, ...Array(5).fill("offer-1")],
+    );
+    assert.deepEqual(
+        calls.slice(3).map((x) => (x.init.body === undefined ? null : JSON.parse(x.init.body))),
+        [
+            { variantId: "v1", quantity: 2, unitPriceMinor: "900000" },
+            null,
+            { unitPriceMinor: "950000" },
+            {},
+            null,
+        ],
+    );
+});
+
+test("price offers reject without a token or a key, before any request", async () => {
+    const { fn, calls } = stubFetch(200, {});
+    const po = client(fn).storefront.priceOffers;
+    await assert.rejects(po.list(STORE, {}), TypeError);
+    await assert.rejects(po.get(STORE, "o", {}), TypeError);
+    await assert.rejects(po.accept(STORE, "o", { shopperToken: TOKEN }), TypeError);
+    await assert.rejects(po.make(STORE, {}, { idempotencyKey: "k" }), TypeError);
+    assert.equal(calls.length, 0);
+});
+
 test("errors: details.code, extras and Retry-After come through", async () => {
     const path = `/api/stores/${STORE}/orders`;
     const { fn } = stubFetch(
@@ -343,6 +398,7 @@ test("isStorefrontWebhookEvent narrows by type", () => {
         "inventory.updated",
         "offer.updated",
         "store.updated",
+        "price_offer.updated",
     ]);
     const evt = {
         id: "evt_1",

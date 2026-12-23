@@ -140,6 +140,8 @@ export type StorefrontProduct = {
     variants: StorefrontVariant[];
     /** The buyer must pick an add-on this API does not list. */
     needsChoices: boolean;
+    /** A signed-in shopper can offer a lower price now (`priceOffers.make`). */
+    takesPriceOffers: boolean;
     weightGrams: number;
     updatedAt: string;
 };
@@ -364,6 +366,12 @@ type BagItemBase = {
     quantity: number;
     /** Add-ons (not size or colour). */
     options?: Array<{ optionId: string; itemIds: string[] }>;
+    /**
+     * Buy at the price agreed on this offer (`canOrder`). Needs the shopper's
+     * token and the offer's own variant, options and quantity. Never falls
+     * back to the full price.
+     */
+    priceOfferId?: string;
 };
 
 /** A `variantId`, or a `productId` for a product without variants. */
@@ -417,6 +425,19 @@ export type StorefrontLineIssueCode =
     | "DELIVERY_BLOCKED"
     | "PICKUP_UNAVAILABLE"
     | "INVALID_OPTIONS"
+    | "PRICE_OFFER_UNAVAILABLE"
+    | (string & {});
+
+/** The store's price, a promotion (deal, offer or gift), or an agreed price offer. */
+export type StorefrontPriceSource = "LIST" | "OFFER" | "PRICE_OFFER";
+
+/** Why a price offer cannot be used on a line. */
+export type StorefrontPriceOfferMissReason =
+    | "EXPIRED"
+    | "QUANTITY_CHANGED"
+    | "PRODUCT_CHANGED"
+    | "CURRENCY"
+    | "IN_USE"
     | (string & {});
 
 export type StorefrontBagLine = {
@@ -430,11 +451,16 @@ export type StorefrontBagLine = {
     gross: MoneyWire;
     discount: MoneyWire;
     net: MoneyWire;
+    priceSource: StorefrontPriceSource;
+    /** Set only when `priceSource` is PRICE_OFFER. */
+    priceOfferId: string | null;
     giftOfferId: string | null;
     issue: {
         code: StorefrontLineIssueCode;
         message: string;
         available: number | null;
+        /** On PRICE_OFFER_UNAVAILABLE: what is wrong with the price offer. */
+        reason?: StorefrontPriceOfferMissReason;
     } | null;
 };
 
@@ -666,6 +692,8 @@ export type StorefrontOrder = StorefrontOrderSummary & {
         name: string;
         quantity: number;
         gift: boolean;
+        priceSource: StorefrontPriceSource;
+        priceOfferId: string | null;
         /** After discounts; null on an order from before exact amounts. */
         total: MoneyWire | null;
     }>;
@@ -685,6 +713,115 @@ export type StorefrontOrder = StorefrontOrderSummary & {
         collectBy: string | null;
         expired: boolean;
     } | null;
+};
+
+// ------------------------------------------------------------ price offers
+
+/** Open: the first three. Treat an unknown value as ended. */
+export type StorefrontPriceOfferStatus =
+    | "AWAITING_STORE"
+    | "AWAITING_CUSTOMER"
+    | "ACCEPTED"
+    | "USED"
+    | "LAPSED"
+    | "DECLINED"
+    | "WITHDRAWN"
+    | "EXPIRED"
+    | "CANCELLED"
+    | (string & {});
+
+export type StorefrontPriceOfferAction =
+    | "ACCEPT"
+    | "COUNTER"
+    | "DECLINE"
+    | "WITHDRAW"
+    | (string & {});
+
+/** How long each side has to answer, and how long an agreed price is held. */
+export type StorefrontPriceOfferWindows = {
+    storeReplyHours: number;
+    customerReplyHours: number;
+    holdHours: number;
+};
+
+/** A `variantId`, or a `productId` for a product without variants. */
+export type StorefrontPriceOfferItem = { quantity: number } & (
+    | { variantId: string; productId?: string }
+    | { productId: string; variantId?: never }
+);
+
+export type StorefrontPriceOfferBounds = {
+    productId: string;
+    variantId: string | null;
+    quantity: number;
+    listUnitPrice: MoneyWire;
+    /** Waysdrop's rule for every store, never the store's own lowest price. */
+    minUnitPrice: MoneyWire;
+    maxUnitPrice: MoneyWire;
+    step: MoneyWire;
+    /** Offers left today on this product; `from`: when the next opens, with none left. */
+    triesLeft: { left: number; max: number; from: string | null };
+    windows: StorefrontPriceOfferWindows;
+};
+
+export type StorefrontMakePriceOfferRequest = StorefrontPriceOfferItem & {
+    options?: Array<{ optionId: string; itemIds: string[] }>;
+    /** The price for ONE, in minor units of the listed price's currency. */
+    unitPriceMinor: string;
+};
+
+/** A `note` (at most 200 characters) needs a `reason`. */
+export type StorefrontDeclinePriceOfferRequest =
+    | { reason: "PRICE_TOO_HIGH" | "OTHER"; note?: string }
+    | { reason?: undefined; note?: never };
+
+export type StorefrontPriceOffer = {
+    id: string;
+    status: StorefrontPriceOfferStatus;
+    /** The store or branch that sells the item. */
+    branchId: string;
+    productId: string;
+    variantId: string | null;
+    name: string;
+    image: string | null;
+    variantNames: string[];
+    /** The add-ons the offer was made with; send them back to buy. */
+    options: Array<{ optionId: string; itemIds: string[] }>;
+    /** The price is only for exactly this many. */
+    quantity: number;
+    listUnitPrice: MoneyWire;
+    shopperLastPrice: MoneyWire | null;
+    storeLastPrice: MoneyWire | null;
+    agreedUnitPrice: MoneyWire | null;
+    /** Whoever's turn it is answers before this. */
+    replyBy: string | null;
+    /** The agreed price can be bought until this. */
+    holdUntil: string | null;
+    windows: StorefrontPriceOfferWindows;
+    /** Show an unknown value as OTHER. */
+    declineReason: string | null;
+    /** The prices the shopper may counter with; null when they cannot. */
+    counterRange: { min: MoneyWire; max: MoneyWire } | null;
+    /** What the shopper can do now. */
+    actions: StorefrontPriceOfferAction[];
+    /** Send `priceOfferId` with the item to buy at the agreed price. */
+    canOrder: boolean;
+    /** The unpaid order holding the price; cancelled, the price is free again. */
+    orderId: string | null;
+    tryAgain: {
+        allowed: boolean;
+        from: string | null;
+        reason: string | null;
+        left: number;
+    } | null;
+    /** Oldest first: each price, then how it ended. */
+    history: Array<{
+        by: "SHOPPER" | "STORE" | "SYSTEM";
+        action: string;
+        unitPrice: MoneyWire | null;
+        at: string;
+    }>;
+    createdAt: string;
 };
 
 // ----------------------------------------------------------------- returns
@@ -1071,6 +1208,111 @@ export class StorefrontOrders {
     }
 }
 
+/**
+ * Prices a shopper offers your store ("offers" elsewhere are promotions).
+ * Your store answers in Waysdrop, not here. Reads take any shopper token;
+ * the rest need a phone sign-in and an `idempotencyKey`.
+ */
+export class StorefrontPriceOffers {
+    constructor(private readonly send: StorefrontTransport) {}
+
+    /** The prices the shopper may offer for an item. */
+    bounds(
+        storeId: string,
+        item: StorefrontPriceOfferItem,
+        options: ShopperOptions,
+    ): Promise<StorefrontPriceOfferBounds> {
+        const q = query([
+            ["variantId", item.variantId],
+            ["productId", item.productId],
+            ["quantity", item.quantity],
+        ]);
+        return this.read(storeId, `/bounds${q}`, options);
+    }
+
+    /** Offer the store a price. It can come back already answered. */
+    make(
+        storeId: string,
+        body: StorefrontMakePriceOfferRequest,
+        options: ShopperOptions & IdempotentOptions,
+    ): Promise<StorefrontPriceOffer> {
+        return this.write(storeId, "", body, options);
+    }
+
+    /** The shopper's price offers at this store, newest first. */
+    list(
+        storeId: string,
+        options: ShopperOptions & StorefrontPageParams,
+    ): Promise<StorefrontPage<StorefrontPriceOffer>> {
+        return this.read(storeId, query(pageQuery(options)), options);
+    }
+
+    get(
+        storeId: string,
+        offerId: string,
+        options: ShopperOptions,
+    ): Promise<StorefrontPriceOffer> {
+        return this.read(storeId, `/${seg(offerId)}`, options);
+    }
+
+    /** Agree to the store's price. */
+    accept(
+        storeId: string,
+        offerId: string,
+        options: ShopperOptions & IdempotentOptions,
+    ): Promise<StorefrontPriceOffer> {
+        return this.write(storeId, `/${seg(offerId)}/accept`, undefined, options);
+    }
+
+    /** Answer the store with another price, within `counterRange`. */
+    counter(
+        storeId: string,
+        offerId: string,
+        unitPriceMinor: string,
+        options: ShopperOptions & IdempotentOptions,
+    ): Promise<StorefrontPriceOffer> {
+        return this.write(storeId, `/${seg(offerId)}/counter`, { unitPriceMinor }, options);
+    }
+
+    decline(
+        storeId: string,
+        offerId: string,
+        body: StorefrontDeclinePriceOfferRequest,
+        options: ShopperOptions & IdempotentOptions,
+    ): Promise<StorefrontPriceOffer> {
+        return this.write(storeId, `/${seg(offerId)}/decline`, body, options);
+    }
+
+    /** Take the offer back, or give up an agreed price no order holds. */
+    withdraw(
+        storeId: string,
+        offerId: string,
+        options: ShopperOptions & IdempotentOptions,
+    ): Promise<StorefrontPriceOffer> {
+        return this.write(storeId, `/${seg(offerId)}/withdraw`, undefined, options);
+    }
+
+    private read<T>(storeId: string, rest: string, options: ShopperOptions): Promise<T> {
+        const h = shopperHeader(options?.shopperToken, true);
+        if (h instanceof TypeError) return Promise.reject(h);
+        return this.send("GET", storePath(storeId, `/price-offers${rest}`), undefined, h);
+    }
+
+    private write(
+        storeId: string,
+        rest: string,
+        body: unknown,
+        options: ShopperOptions & IdempotentOptions,
+    ): Promise<StorefrontPriceOffer> {
+        const h = headers(
+            shopperHeader(options?.shopperToken, true),
+            idempotencyHeader(options),
+        );
+        if (h instanceof TypeError) return Promise.reject(h);
+        return this.send("POST", storePath(storeId, `/price-offers${rest}`), body, h);
+    }
+}
+
 export class StorefrontReturns {
     constructor(private readonly send: StorefrontTransport) {}
 
@@ -1124,6 +1366,7 @@ export class StorefrontApi {
     readonly stock: StorefrontStock;
     readonly shoppers: StorefrontShoppers;
     readonly orders: StorefrontOrders;
+    readonly priceOffers: StorefrontPriceOffers;
     readonly returns: StorefrontReturns;
 
     constructor(send: StorefrontTransport) {
@@ -1131,6 +1374,7 @@ export class StorefrontApi {
         this.stock = new StorefrontStock(send);
         this.shoppers = new StorefrontShoppers(send);
         this.orders = new StorefrontOrders(send);
+        this.priceOffers = new StorefrontPriceOffers(send);
         this.returns = new StorefrontReturns(send);
     }
 }
@@ -1141,7 +1385,8 @@ export class StorefrontApi {
  * Webhooks v2 types about your store's catalogue (API 3.1.0). They say what
  * changed, not the new price: read the rest from the Storefront API.
  * `store.updated` also reaches endpoints that subscribe to the product or
- * inventory events.
+ * inventory events. `price_offer.updated` is sent once per change to a price
+ * offer at your store.
  */
 export const STOREFRONT_WEBHOOK_EVENT_TYPES = [
     "product.updated",
@@ -1149,6 +1394,7 @@ export const STOREFRONT_WEBHOOK_EVENT_TYPES = [
     "inventory.updated",
     "offer.updated",
     "store.updated",
+    "price_offer.updated",
 ] as const;
 
 export type StorefrontWebhookEventType =
@@ -1202,6 +1448,27 @@ export type StorefrontStoreEventObject = {
     updatedAt: string;
 };
 
+/** A price offer after one change. It never says who the shopper is. */
+export type StorefrontPriceOfferEventObject = {
+    object: "price_offer";
+    id: string;
+    /** The main store. */
+    storeId: string;
+    productId: string;
+    variantId: string | null;
+    quantity: number;
+    status: StorefrontPriceOfferStatus;
+    /** Who answers next; null when nobody does. */
+    turn: "SHOPPER" | "STORE" | null;
+    listUnitPrice: MoneyWire;
+    /** The last price for one that either side named. */
+    lastUnitPrice: MoneyWire;
+    agreedUnitPrice: MoneyWire | null;
+    replyBy: string | null;
+    holdUntil: string | null;
+    updatedAt: string;
+};
+
 export type StorefrontWebhookObjectMap = {
     "product.updated": StorefrontProductEventObject & {
         status: "PUBLISHED" | "UNPUBLISHED";
@@ -1210,6 +1477,7 @@ export type StorefrontWebhookObjectMap = {
     "inventory.updated": StorefrontInventoryEventObject;
     "offer.updated": StorefrontOfferEventObject;
     "store.updated": StorefrontStoreEventObject;
+    "price_offer.updated": StorefrontPriceOfferEventObject;
 };
 
 /**

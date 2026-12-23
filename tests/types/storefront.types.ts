@@ -7,6 +7,8 @@ import type {
     StorefrontDelivery,
     StorefrontBagItem,
     StorefrontContact,
+    StorefrontDeclinePriceOfferRequest,
+    StorefrontMakePriceOfferRequest,
     StorefrontStockRow,
     StorefrontWebhookEvent,
     StorefrontCreateOrderRequest,
@@ -30,6 +32,15 @@ export const variantItem: StorefrontBagItem = { variantId: "v", quantity: 1 };
 export const productItem: StorefrontBagItem = { productId: "p", quantity: 2 };
 // @ts-expect-error neither (ITEM_REQUIRED)
 export const noItem: StorefrontBagItem = { quantity: 1 };
+
+// Price offers: the item, and a note only with a reason.
+export const agreedItem: StorefrontBagItem = { variantId: "v", quantity: 2, priceOfferId: "o" };
+export const offerOf: StorefrontMakePriceOfferRequest = { productId: "p", quantity: 1, unitPriceMinor: "900000" };
+export const noReason: StorefrontDeclinePriceOfferRequest = {};
+// @ts-expect-error a note without a reason
+export const loneNote: StorefrontDeclinePriceOfferRequest = { note: "too much" };
+// @ts-expect-error no price
+export const noPrice: StorefrontMakePriceOfferRequest = { productId: "p", quantity: 1 };
 
 // Delivery: pickup takes a branch only; SCHEDULED needs date and slot.
 export const pickup: StorefrontDelivery = { method: "PICKUP", branchId: "b" };
@@ -109,6 +120,8 @@ export function exhaustive(e: StorefrontWebhookEvent): string {
             return String(e.data.object.live);
         case "store.updated":
             return e.data.object.reload.join(",");
+        case "price_offer.updated":
+            return e.data.object.turn ?? e.data.object.status;
         default: {
             const never: never = e;
             return never;
