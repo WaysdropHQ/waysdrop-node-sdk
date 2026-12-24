@@ -695,9 +695,9 @@ app.post("/webhooks/waysdrop", express.raw({ type: "application/json" }), async 
 });
 ```
 
-`event` is one of nine types (`COURIER_EVENT_TYPES`). Switch on `event.type`, and `event.data.object` has that event's fields. Events carry ids and states, never customer details: read the job with `getJob` and work with that. Always pass the raw bytes, not parsed JSON. A message more than 5 minutes old is refused.
+`event` is one of ten types (`COURIER_EVENT_TYPES`), `ping` included. Switch on `event.type`, and `event.data.object` has that event's fields. Events carry ids and states, never customer details: read the job with `getJob` and work with that. Always pass the raw bytes, not parsed JSON. A message more than 5 minutes old is refused.
 
-The test button on the courier website sends an event with the type `ping`. It is not one of the nine and not about a job, and from a live address its `livemode` is `true`. Answer 2xx and do nothing else, as for any type you don't know:
+The test button on the courier website sends `ping`. It is not about a job, and from a live address its `livemode` is `true`: answer 2xx and do nothing else. A type this version does not know still comes through, so keep a `default`:
 
 ```typescript
 switch (event.type) {

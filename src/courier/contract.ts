@@ -94,9 +94,9 @@ export const COURIER_ERROR_STATUS = {
     /**
      * The receiver had no working code, so a new one was just sent.
      *
-     * Ask the receiver for the new code and send it.
+     * Ask the receiver for the new code and send it. Don't send the same code again.
      */
-    CODE_UNAVAILABLE: 503,
+    CODE_UNAVAILABLE: 409,
     /**
      * This pickup is finished by the sender confirming the rider's code, not by this call.
      *
@@ -266,9 +266,9 @@ export const COURIER_ERROR_STATUS = {
      */
     SECRET_KEY_IN_BROWSER: 403,
     /**
-     * We cannot check limits right now, so we do not take changes. Reads still work.
+     * We cannot take this change right now. Reads still work.
      *
-     * Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key`. Nothing was done.
+     * Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done.
      */
     SERVICE_BUSY: 503,
     /**
@@ -971,7 +971,7 @@ export type PracticeScenario = "simple" | "three_drops" | "pay_on_delivery" | "p
  * - `sender_confirms_pickup`: the sender confirms the rider's code, once the rider has arrived
  * - `receiver_pays`: the receiver pays, in a `pay_on_delivery` job, once the goods are collected. No webhook: `collect.status` on the job turns `PAID`
  * - `customer_pays`: the customer pays, in a `price_offer` job you accepted. The job is then yours, unless that rider has another running job by now
- * - `customer_misses_payment`: the customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again, as in a real job. The second time the job is cancelled (`job.request_closed`)
+ * - `customer_misses_payment`: the customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again, as in a real job. The second time the job is cancelled (`job.request_closed`). When none of your other riders can take it, `job.request_closed` comes when the request ends: wait, or play `request_expires` or `another_courier_accepts`
  * - `customer_changes_address`: a drop-off the rider has not arrived at yet moves, on a job you have
  * - `customer_cancels`: the customer cancels. On a request you get `job.request_closed`; on your job `job.cancelled`, and only until the goods are collected
  * - `another_courier_accepts`: someone else takes the request. Not while the customer is paying
@@ -1510,7 +1510,7 @@ export type JobUnassignedEvent = CourierEventOf<"job.unassigned", {
 /**
  * `job.changed`: The state, stops or pay of your job changed, or a request got more time or opened again.
  *
- * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). One collection sends several events, with STATUS and with STOPS, in no promised order: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now.
+ * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). A collection sends several events, first with STOPS and then with STATUS: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now; job.request_closed follows when the request ends.
  */
 export type JobChangedEvent = CourierEventOf<"job.changed", {
     object: "job";
@@ -1520,7 +1520,7 @@ export type JobChangedEvent = CourierEventOf<"job.changed", {
     status: Open<"ASSIGNING" | "PACKAGE_ASSIGNED" | "PACKAGE_COLLECTED" | "IN_TRANSIT" | "DELIVERED" | "PARTIALLY_DELIVERED" | "RETURNED" | "CANCELLED">;
     /** The rider who has the job. Null for a request, or while the job rests at a sorting centre, between two riders. */
     riderId: string | null;
-    /** What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. STATUS and STOPS of one collection can come as two events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over. */
+    /** What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. A collection sends separate STOPS and STATUS events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over. */
     changes: Array<Open<"STATUS" | "STOPS" | "PAY" | "EXPIRES_AT" | "PAYMENT_MISSED" | "TRIP_PAY_REVIEW">>;
     /** Answer the request before this. Null for a job. */
     expiresAt: string | null;
@@ -1627,6 +1627,17 @@ export type VehicleUpdatedEvent = CourierEventOf<"vehicle.updated", {
     updatedAt: string;
 }>;
 
+/**
+ * `ping`: A test event.
+ *
+ * Sent when: the owner sends a test event to an address on the courier website. `livemode` follows the address: true for a live one, false for a test one. No job changed. Answer with any 2xx.
+ */
+export type PingEvent = CourierEventOf<"ping", {
+    object: "ping";
+    id: string;
+    message: string;
+}>;
+
 /** The nine event types Waysdrop sends a courier company. */
 export const COURIER_EVENT_TYPES = [
     "job.requested",
@@ -1638,6 +1649,7 @@ export const COURIER_EVENT_TYPES = [
     "job.completed",
     "rider.updated",
     "vehicle.updated",
+    "ping",
 ] as const;
 
 export type CourierEventType = (typeof COURIER_EVENT_TYPES)[number];
@@ -1652,7 +1664,8 @@ export type CourierEvent =
     | JobCancelledEvent
     | JobCompletedEvent
     | RiderUpdatedEvent
-    | VehicleUpdatedEvent;
+    | VehicleUpdatedEvent
+    | PingEvent;
 
 export type ListJobRequestsQuery = {
     /** Only for this rider. Left out: all your riders. */
@@ -1752,7 +1765,7 @@ export interface CourierApi {
     /**
      * Accept a request.
      *
-     * Takes the job for one rider from the request's `offers`. The first stop is then on the way; you don't need to call anything for that.
+     * Takes the job for one rider from the request's `offers`. The first stop is then on the way; you don't need to call anything for that. It also ends that rider's other requests: when none of your other riders can take one, you get `job.request_closed` for it.
      *
      * Next: call `getJob` for the address and contacts, and tell the rider. If `status` is `PENDING_PAYMENT`, the customer still has to pay (usually within 20 minutes): don't send the rider yet, and wait for `job.assigned`. If nobody pays in time, the request opens again; the second time, the job is cancelled. The rider who accepted can't accept this job again, not even at a higher price. Another rider of yours can, while `getJob` lists them in `offers`. If it answers `JOB_NOT_FOUND`, none of your riders can.
      *
@@ -1780,7 +1793,7 @@ export interface CourierApi {
      *
      * Only when you change your mind: `acceptJob` already chose the first rider. It works while the job is `PACKAGE_ASSIGNED`. After collection the riders hand it over in the app.
      *
-     * The new rider must be free and able to take the job. The old rider's pickup code stops working at once, so ask for a new one with `getPickupCode`. The customer is told who comes. Your pay stays the same.
+     * The new rider must be free and able to take the job, with a position from the last 24 hours (`sendRiderLocations`), else `RIDER_NOT_ELIGIBLE` with `NO_LOCATION` or `LOCATION_STALE`. The old rider's pickup code stops working at once, so ask for a new one with `getPickupCode`. The customer is told who comes. Your pay stays the same.
      *
      * `JOB_RIDER_CHANGED` names the rider who has the job now in `details.riderId`. When the job changed during your call, `riderId` can be missing: read the job again.
      *

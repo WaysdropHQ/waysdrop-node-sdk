@@ -40,9 +40,9 @@ export type CourierEventOf<Type extends string, Subject> = {
  * - `secrets`: the secret of this webhook address (`whsec_...`). While you
  *   replace it, pass the new one and the old one; unset ones are skipped.
  *
- * The test button on the courier website sends an event with the type `ping`.
- * It is not about a job and is not one of `COURIER_EVENT_TYPES`: do nothing
- * with it and answer 2xx, as for any type you don't know.
+ * `COURIER_EVENT_TYPES` has ten types, `ping` included: what the test button on
+ * the courier website sends. A `ping` is not about a job: do nothing with it and
+ * answer 2xx. A type this version does not know still comes through.
  *
  * Throws a `WebhookSignatureError` when it did not come from Waysdrop, or is
  * more than 5 minutes old: answer with status 400 and do nothing with it.

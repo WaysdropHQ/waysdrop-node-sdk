@@ -116,6 +116,9 @@ switch (event.type) {
     case "vehicle.updated":
         void event.data.object.approval;
         break;
+    case "ping":
+        void event.data.object.message;
+        break;
     default:
         break;
 }

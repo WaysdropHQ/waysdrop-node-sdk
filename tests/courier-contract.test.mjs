@@ -66,7 +66,7 @@ test("the error codes and event types are those of the contract", () => {
     for (const { code, status } of errorCodesOf(contract)) {
         assert.equal(COURIER_ERROR_STATUS[code], status);
     }
-    assert.equal(COURIER_EVENT_TYPES.length, 9);
+    assert.equal(COURIER_EVENT_TYPES.length, 10);
     assert.deepEqual([...COURIER_EVENT_TYPES], eventsOf(contract).map((e) => e.type));
 });
 

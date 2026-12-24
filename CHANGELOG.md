@@ -7,7 +7,7 @@
     - `CourierError` with `code`, `nextStep`, `statusCode`, `details`, `correlationId`, `retryAfterSeconds` and `idempotencyKey`, and `isCourierError(err, code?)`.
     - Lists give one page when awaited, or every item with `for await`.
     - `uploadProof` and `uploadVehiclePhoto` take bytes, a `Blob`, a stream or `{ path }`.
-    - `constructCourierEvent` checks a webhook and gives one of nine typed events.
+    - `constructCourierEvent` checks a webhook and gives one of ten typed events, `ping` included.
     - The types are made from the API contract (`npm run contract`), with its words as comments.
 - **Safer existing clients** (`WaysdropClient`, its `storefront`, and `OAuthClient`):
     - Redirects are not followed: the key, secret or token would go along. A redirect is an error with its status.
