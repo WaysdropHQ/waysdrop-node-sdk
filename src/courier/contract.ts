@@ -877,7 +877,7 @@ export type Job = {
     appOnly: Open<"SORTING_ROUTE"> | null;
     /** `VISIBLE`: `customer` and package names are filled in. `NOT_INCLUDED`: this is a list; call `getJob` for them. `HIDDEN`: the job is over, so nobody gets them any more. */
     customerDetails: Open<"VISIBLE" | "NOT_INCLUDED" | "HIDDEN">;
-    /** What your company gets, after Waysdrop's commission. It can change when stops change. */
+    /** What your company gets, after Waysdrop's commission. It can change when stops change. On a `CANCELLED` job it is the pay that was agreed, not money you got: the stop's `tripPay` says what a trip to a failed stop earned. */
     pay: MoneyWire;
     /** True: a buyer sends an order back to a store. */
     isReturn: boolean;
