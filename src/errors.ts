@@ -2,10 +2,56 @@ export type WaysdropErrorBody = {
     statusCode: number;
     message: string | Record<string, unknown>;
     path?: string;
+    /** The id of this call, from the body or the `X-Correlation-Id` header. */
+    correlationId?: string;
     details?: Record<string, unknown>;
     quota?: Record<string, unknown>;
     /** Seconds from the `Retry-After` header (429, 409 IDEMPOTENCY_REQUEST_IN_PROGRESS). */
     retryAfterSeconds?: number;
+};
+
+/**
+ * `details.code` values any `/api/*` call can return, with their HTTP status:
+ * the request can't be read, the key is refused, a limit is reached, or
+ * Waysdrop is busy. `err.nextStep` says what to do about a refused key, a
+ * limit and `SERVICE_BUSY`.
+ */
+export const COMMON_ERROR_STATUS = {
+    /** A field is wrong: see `err.errors`. */
+    VALIDATION_FAILED: 400,
+    API_KEY_MISSING: 401,
+    API_KEY_WRONG_HEADER: 401,
+    API_KEY_MALFORMED: 401,
+    API_KEY_WRONG_TYPE: 401,
+    API_KEY_INVALID: 401,
+    API_KEY_WRONG_ENVIRONMENT: 401,
+    API_KEY_IP_NOT_ALLOWED: 401,
+    API_BILLING_UNPAID: 402,
+    API_KEY_INACTIVE: 403,
+    API_KEY_EXPIRED: 403,
+    API_KEY_ORIGIN_NOT_ALLOWED: 403,
+    /** 401 on a route that takes no public key at all. */
+    API_KEY_PUBLIC_NOT_ALLOWED: 403,
+    API_KEY_ROUTE_NOT_ALLOWED: 403,
+    SECRET_KEY_IN_BROWSER: 403,
+    /** JSON over 5 MB. Sending it again does not help. */
+    PAYLOAD_TOO_LARGE: 413,
+    /** A character set or encoding we don't take. Sending it again does not help. */
+    UNSUPPORTED_MEDIA_TYPE: 415,
+    QUOTA_EXCEEDED: 429,
+    RATE_LIMITED: 429,
+    /** The problem is on our side. Keep the key and the shopper token, and try again. */
+    SERVICE_BUSY: 503,
+} as const;
+
+export type CommonErrorCode = keyof typeof COMMON_ERROR_STATUS;
+
+/** One problem of a `VALIDATION_FAILED`. */
+export type WaysdropFieldError = {
+    /** The path from the top of the body, query or URL: `items.0.quantity`. */
+    field: string;
+    /** What the field must be, in English. */
+    message: string;
 };
 
 /**
@@ -54,7 +100,8 @@ export type MultiStopErrorCode = keyof typeof MULTI_STOP_ERROR_STATUS;
  * `details.code` values the Storefront routes (`client.storefront`, API
  * 3.1.0) return, with their HTTP status. Codes shared with multi-stop
  * (idempotency, `ADDRESS_PIN_MISMATCH`, `POD_UNAVAILABLE`, ...) are in both
- * maps with the same status. Row results of a stock push or a product sync
+ * maps with the same status. The codes any call can return are in
+ * `COMMON_ERROR_STATUS`. Row results of a stock push or a product sync
  * are not errors: read each row's `status`.
  */
 export const STOREFRONT_ERROR_STATUS = {
@@ -66,6 +113,9 @@ export const STOREFRONT_ERROR_STATUS = {
     STOPS_INVALID_INPUT: 400,
     SHOPPER_TOKEN_INVALID: 401,
     INSUFFICIENT_FUNDS: 402,
+    /** The next three: Waysdrop refuses this account a sign-in on your site. */
+    ACCOUNT_BANNED: 403,
+    ACCOUNT_UNAVAILABLE: 403,
     PASSWORD_LOGIN_REQUIRED: 403,
     PHONE_REQUIRED: 403,
     STORE_NOT_TRADING: 403,
@@ -82,10 +132,14 @@ export const STOREFRONT_ERROR_STATUS = {
     PRICE_OFFER_CHANGED: 409,
     PRICE_OFFER_IN_USE: 409,
     PRICE_OFFER_UNAVAILABLE: 409,
+    /** An item can't be sold any more since the quote: quote again. */
+    PRODUCT_UNAVAILABLE: 409,
     RETURN_FEE_DUE: 409,
     RETURN_IN_APP: 409,
     RETURN_NOT_ELIGIBLE: 409,
     RETURN_TERMS_CHANGED: 409,
+    /** The seller takes no orders now: quote again. */
+    STORE_UNAVAILABLE: 409,
     TOTAL_CHANGED: 409,
     QUOTE_EXPIRED: 410,
     ADDRESS_PIN_MISMATCH: 422,
@@ -116,6 +170,7 @@ export type PackageErrorCode =
 
 /** A documented code, or any code the API adds later. */
 export type WaysdropErrorCode =
+    | CommonErrorCode
     | MultiStopErrorCode
     | StorefrontErrorCode
     | PackageErrorCode
@@ -132,6 +187,18 @@ const PUBLIC_KEY_REGEX = /^wsp_pub_(live|staging)_[a-f0-9]{64}$/;
 const stringOf = (v: unknown): string | undefined =>
     typeof v === "string" ? v : undefined;
 
+/** `details.errors`, without anything that is not a field and a message. O(n). */
+function fieldErrorsOf(value: unknown): WaysdropFieldError[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((entry: unknown) => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const { field, message } = entry as Record<string, unknown>;
+        return typeof field === "string" && typeof message === "string"
+            ? [{ field, message }]
+            : [];
+    });
+}
+
 export class WaysdropError extends Error {
     readonly statusCode: number;
     readonly details?: Record<string, unknown>;
@@ -146,6 +213,16 @@ export class WaysdropError extends Error {
     readonly field?: string;
     /** `details.reason`: a finer machine reason (e.g. `DROP_CODE_UNREACHABLE`, `COURIERS_DIFFER`). */
     readonly reason?: string;
+    /**
+     * `details.errors`: what is wrong with a `VALIDATION_FAILED` request, one
+     * entry per problem. Empty on any other error, and when no single field
+     * is to blame (a body that is not JSON): `message` says what is.
+     */
+    readonly errors: readonly WaysdropFieldError[];
+    /** `details.nextStep`: what to do now, for you and your team, not for a shopper. */
+    readonly nextStep?: string;
+    /** The id of this call. Log it, and send it to Waysdrop support. */
+    readonly correlationId?: string;
     /** From `Retry-After`, when the API sent it. */
     readonly retryAfterSeconds?: number;
 
@@ -163,6 +240,9 @@ export class WaysdropError extends Error {
         this.code = stringOf(body.details?.code);
         this.field = stringOf(body.details?.field);
         this.reason = stringOf(body.details?.reason);
+        this.errors = fieldErrorsOf(body.details?.errors);
+        this.nextStep = stringOf(body.details?.nextStep);
+        this.correlationId = stringOf(body.correlationId);
         this.retryAfterSeconds = body.retryAfterSeconds;
     }
 }

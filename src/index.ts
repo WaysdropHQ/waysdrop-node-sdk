@@ -5,6 +5,7 @@ export {
     validateApiKey,
     toWaysdropError,
     isWaysdropError,
+    COMMON_ERROR_STATUS,
     DROP_CODE_UNREACHABLE,
     MULTI_STOP_ERROR_STATUS,
     STOREFRONT_ERROR_STATUS,
@@ -13,7 +14,9 @@ export {
 export type {
     WaysdropErrorBody,
     WaysdropErrorCode,
+    CommonErrorCode,
     PackageErrorCode,
+    WaysdropFieldError,
     MultiStopErrorCode,
     StorefrontErrorCode,
 } from "./errors.js";

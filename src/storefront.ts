@@ -5,8 +5,9 @@
  *
  * Money is `MoneyWire` (integer minor units as a string). Lists are keyset
  * pages: pass `page.nextCursor` back as `cursor`. Shopper routes take the
- * `shopperToken` from `shoppers.verify` per call; it lasts 30 minutes and
- * works only with the API key and the store it was made for.
+ * `shopperToken` from `shoppers.verify` per call. It works only with the API
+ * key and the store it was made for, and ends 30 minutes after its last use,
+ * at the latest 2 hours after sign-in.
  */
 import type { MoneyWire } from "./money.js";
 import type { DeliveryStatus } from "./types.js";
@@ -48,9 +49,13 @@ export type StorefrontWeekday =
 export type StorefrontHours = {
     /** null: the store set no hours, so it counts as open. */
     openNow: boolean | null;
-    /** False while suspended, switched off or "Unavailable". */
+    /** False while suspended, switched off or "Unavailable", and during a planned holiday. */
     takingOrders: boolean;
     opensAt: string | null;
+    /**
+     * During a holiday the store planned: when it opens again; else null.
+     */
+    closedUntil: string | null;
     timezone: string;
     /** Local times; `closes` before `opens` runs past midnight. */
     openingHours: Array<{ day: StorefrontWeekday; opens: string; closes: string }>;
@@ -98,7 +103,8 @@ export type StorefrontBranch = StorefrontHours & {
         country: string;
         countryCode: string | null;
     } | null;
-    location: { lat: number; lng: number } | null;
+    /** `lng` is the same as `lon`, under its first name. */
+    location: { lat: number; lon: number; lng: number } | null;
     /** A buyer can collect an order here. */
     pickup: boolean;
     updatedAt: string;
@@ -220,7 +226,16 @@ export type ListStorefrontOffersParams = StorefrontPageParams & {
 export type StorefrontBranchStock = {
     /** The store's product id; null when only the branch sells it. */
     productId: string | null;
+    /** The store's variant id; also null for a product without variants. */
     variantId: string | null;
+    /**
+     * This branch's own id. To sell from this branch, quote and order with
+     * `branchVariantId`, or with this one when that is null. The store's own
+     * ids sell from the main store.
+     */
+    branchProductId: string;
+    /** null for a product without variants. */
+    branchVariantId: string | null;
     sku: string | null;
     available: number | null;
     stockState: StorefrontStockState;
@@ -411,7 +426,10 @@ export type StorefrontDelivery =
       }
     | {
           method: "PICKUP";
-          /** Every item must be sold by it (`PICKUP_BRANCH_MISMATCH`). */
+          /**
+           * Every item must be sold by it (`PICKUP_BRANCH_MISMATCH`): use
+           * the branch's own ids from `stock.list`.
+           */
           branchId?: string;
           notes?: string;
       };
@@ -466,7 +484,7 @@ export type StorefrontBagLine = {
         message: string;
         available: number | null;
         /** On PRICE_OFFER_UNAVAILABLE: what is wrong with the price offer. */
-        reason?: StorefrontPriceOfferMissReason;
+        reason?: StorefrontPriceOfferMissReason | null;
     } | null;
 };
 
@@ -507,6 +525,10 @@ export type StorefrontShipment = {
         isOpenNow: boolean | null;
         opensAt: string | null;
         opensLabel: string | null;
+        /** During a planned holiday, when the seller is back. It takes no orders until then. */
+        closedUntil: string | null;
+        /** The same in the seller's time, ready to show. */
+        closedUntilLabel: string | null;
     };
     pickup: { available: boolean; location: StorefrontPickupPlace | null };
     payOnDelivery: {
@@ -542,6 +564,9 @@ export type StorefrontBagQuote = {
         id: string | null;
         name: string | null;
         code: string | null;
+        /** How it works, as in the list of offers. */
+        kind: StorefrontOfferKind;
+        /** The same as `kind`, under its first name. */
         mechanic: StorefrontOfferKind;
         saving: MoneyWire;
     }>;
@@ -552,6 +577,9 @@ export type StorefrontBagQuote = {
     }>;
     progress: Array<{
         offerId: string;
+        /** How it works, as in the list of offers. */
+        kind: StorefrontOfferKind;
+        /** The same as `kind`, under its first name. */
         mechanic: StorefrontOfferKind;
         text: string;
         moreUnits: number | null;
@@ -599,14 +627,24 @@ export type StorefrontLoginCodeSent = {
 
 export type StorefrontVerifyRequest = StorefrontContact & {
     loginId: string;
-    /** 6 digits. */
+    /** 6 digits. On staging it is always `000000`. */
     code: string;
 };
 
-export type StorefrontShopperSession = {
-    /** Pass as `shopperToken`. 30 minutes, this key and store only. Keep it on your server. */
-    shopperToken: string;
+/** How long a shopper stays signed in. */
+export type StorefrontSessionLife = {
+    /**
+     * When the token ends if it is not used again: 30 minutes after its last
+     * use. Every call with the token moves it, never past `sessionEndsAt`.
+     */
     expiresAt: string;
+    /** When it ends however much it is used: 2 hours after sign-in. */
+    sessionEndsAt: string;
+};
+
+export type StorefrontShopperSession = StorefrontSessionLife & {
+    /** Pass as `shopperToken`. This key and store only. It never changes. Keep it on your server. */
+    shopperToken: string;
     /** false: an email sign-in, which can read orders but not order or book a return. */
     canOrder: boolean;
 };
@@ -638,9 +676,25 @@ export type StorefrontOrderSummary = {
     placedAt: string;
     total: MoneyWire;
     payment: StorefrontPaymentState;
+    /** Orders paid together share it, and the webhooks carry it. null on an old order. */
+    checkoutId: string | null;
+    /** The `ref` your return page gets. Orders paid together share it. null on an old order. */
+    paymentReference: string | null;
 };
 
-export type StorefrontShopper = {
+/** One order of `orders.list`. */
+export type StorefrontOrderListItem = StorefrontOrderSummary & {
+    /** The last change to the order, its delivery or its refund: what `updatedSince` asks. */
+    updatedAt: string;
+};
+
+export type ListStorefrontOrdersParams = StorefrontPageParams & {
+    /** Only orders changed at or after this time. Keep it the same on every page. */
+    updatedSince?: Date | string;
+};
+
+/** With when the shopper token ends, as this call left it. */
+export type StorefrontShopper = StorefrontSessionLife & {
     name: string | null;
     /** Masked. */
     phone: string | null;
@@ -676,6 +730,10 @@ export type StorefrontOrderPlaced = {
         status: StorefrontOrderStatus;
         total: MoneyWire;
     }>;
+    /** The payment these orders share. Orders and webhooks carry it too. */
+    checkoutId: string;
+    /** The `ref` your return page gets. Save it to match the shopper who comes back. */
+    paymentReference: string | null;
     total: MoneyWire;
     dueNow: MoneyWire;
     dueOnDelivery: MoneyWire;
@@ -854,12 +912,17 @@ export type StorefrontReturnFee = {
     shopperPays: MoneyWire;
 };
 
-/** AWAITING_STORE, DISPUTED, DUE, REFUNDED, or a final no-refund state. */
+/**
+ * `DUE`: on its way. `DECLINED`: no refund. `NEEDS_SUPPORT`: Waysdrop support
+ * is finishing it by hand, so it is not a "no".
+ */
 export type StorefrontRefundStatus =
     | "AWAITING_STORE"
     | "DISPUTED"
     | "DUE"
     | "REFUNDED"
+    | "DECLINED"
+    | "NEEDS_SUPPORT"
     | (string & {});
 
 export type StorefrontReturn = {
@@ -969,6 +1032,10 @@ function query(entries: ReadonlyArray<readonly [string, QueryValue | readonly st
     return s ? `?${s}` : "";
 }
 
+/** ISO 8601 text. Throws `RangeError` on an invalid `Date`. */
+const isoTime = (time: Date | string | undefined): string | undefined =>
+    time instanceof Date ? time.toISOString() : time;
+
 const pageQuery = (p: StorefrontPageParams = {}) =>
     [
         ["limit", p.limit],
@@ -1040,17 +1107,13 @@ export class StorefrontCatalogue {
         storeId: string,
         params: ListStorefrontProductsParams = {},
     ): Promise<StorefrontPage<StorefrontProduct>> {
-        const since =
-            params.updatedSince instanceof Date
-                ? params.updatedSince.toISOString()
-                : params.updatedSince;
         const qs = query([
             ...pageQuery(params),
             ["q", params.q],
             ["category", params.category],
             ["tag", params.tags?.map((t) => `${t.key}=${t.value}`)],
             ["ids", params.ids?.length ? params.ids.join(",") : undefined],
-            ["updatedSince", since],
+            ["updatedSince", isoTime(params.updatedSince)],
             ["currency", params.currency],
         ]);
         return this.send("GET", storePath(storeId, `/products${qs}`));
@@ -1097,7 +1160,11 @@ export class StorefrontCatalogue {
 export class StorefrontStock {
     constructor(private readonly send: StorefrontTransport) {}
 
-    /** What a branch can sell now, per variant (a page counts products). */
+    /**
+     * What a branch can sell now, per variant (a page counts products). To
+     * sell from the branch, order with the row's `branchVariantId`, or its
+     * `branchProductId` when that is null.
+     */
     list(
         storeId: string,
         branchId: string,
@@ -1166,6 +1233,18 @@ export class StorefrontShoppers {
             h,
         );
     }
+
+    /**
+     * `POST .../shoppers/sign-out`: end this shopper token at once. The
+     * shopper's other sign-ins stay. `SHOPPER_TOKEN_INVALID` means it had
+     * ended already: treat it as signed out. After `SERVICE_BUSY` the token
+     * still works: send the sign-out again.
+     */
+    signOut(storeId: string, options: ShopperOptions): Promise<{ signedOut: true }> {
+        const h = shopperHeader(options?.shopperToken, true);
+        if (h instanceof TypeError) return Promise.reject(h);
+        return this.send("POST", storePath(storeId, "/shoppers/sign-out"), undefined, h);
+    }
 }
 
 export class StorefrontOrders {
@@ -1200,6 +1279,23 @@ export class StorefrontOrders {
         );
         if (h instanceof TypeError) return Promise.reject(h);
         return this.send("POST", storePath(storeId, "/orders"), body, h);
+    }
+
+    /**
+     * `GET /api/stores/{storeId}/orders`: the orders of this store and its
+     * branches placed with any of your account's API keys, newest first. No
+     * shopper token, and nothing about the shopper. After your server was
+     * down, send `updatedSince` and read every page; an order can come twice.
+     */
+    async list(
+        storeId: string,
+        params: ListStorefrontOrdersParams = {},
+    ): Promise<StorefrontPage<StorefrontOrderListItem>> {
+        const qs = query([
+            ["updatedSince", isoTime(params.updatedSince)],
+            ...pageQuery(params),
+        ]);
+        return this.send("GET", storePath(storeId, `/orders${qs}`));
     }
 
     /** With a shopper token: their order. Without: only orders placed through your keys. */

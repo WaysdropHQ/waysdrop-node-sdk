@@ -12,6 +12,10 @@ import type {
     StorefrontStockRow,
     StorefrontWebhookEvent,
     StorefrontCreateOrderRequest,
+    StorefrontBranchStock,
+    StorefrontOrderPlaced,
+    CommonErrorCode,
+    WaysdropFieldError,
 } from "../../src/index.js";
 import {
     WaysdropClient,
@@ -85,6 +89,21 @@ export async function calls(client: WaysdropClient): Promise<void> {
     const total: string = quote.expectedTotalMinor;
     void total;
 
+    const orders = await sf.orders.list("s", { updatedSince: new Date(), limit: 50, cursor: "c" });
+    const changed: string | undefined = orders.items[0]?.updatedAt;
+    const next: string | null = orders.page.nextCursor;
+    void changed;
+    void next;
+    // @ts-expect-error the list takes no shopper token
+    await sf.orders.list("s", { shopperToken: "t" });
+    // @ts-expect-error the shopper token is required on sign-out
+    await sf.shoppers.signOut("s", {});
+    const { signedOut }: { signedOut: true } = await sf.shoppers.signOut("s", { shopperToken: "t" });
+    void signedOut;
+    const session = await sf.shoppers.me("s", { shopperToken: "t" });
+    const ends: string[] = [session.expiresAt, session.sessionEndsAt];
+    void ends;
+
     try {
         await sf.shoppers.me("s", { shopperToken: "t" });
     } catch (err) {
@@ -127,4 +146,25 @@ export function exhaustive(e: StorefrontWebhookEvent): string {
             return never;
         }
     }
+}
+
+// Selling from a branch: its variant id, or its product id when there is none.
+export const fromBranch = (row: StorefrontBranchStock): StorefrontBagItem =>
+    row.branchVariantId !== null
+        ? { variantId: row.branchVariantId, quantity: 1 }
+        : { productId: row.branchProductId, quantity: 1 };
+
+export const paymentOf = (placed: StorefrontOrderPlaced): [string, string | null] => [
+    placed.checkoutId,
+    placed.paymentReference,
+];
+
+export function onError(err: unknown): readonly WaysdropFieldError[] {
+    if (isWaysdropError(err, "SERVICE_BUSY")) {
+        const code: CommonErrorCode = err.code;
+        const wait: number | undefined = err.retryAfterSeconds;
+        void code;
+        void wait;
+    }
+    return isWaysdropError(err, "VALIDATION_FAILED") ? err.errors : [];
 }
