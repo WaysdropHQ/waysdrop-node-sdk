@@ -155,3 +155,24 @@ test("everything Waysdrop issues is taken", async (t) => {
     assert.equal(requests[5].headers.authorization, `Bearer ${token}`);
     assert.ok(!("client_secret" in requests[7].json));
 });
+
+test("an id can't take the key to another route, and the promise rejects", async (t) => {
+    const { baseUrl, requests } = await stubServer(t, () => ok({}));
+    const client = merchant(baseUrl);
+    const calls = [
+        (id) => client.cancelDeliveryRequest(id),
+        (id) => client.deletePackage(id),
+        (id) => client.getDelivery(id),
+        (id) => client.resendCollectionLink(id),
+        (id) => client.storefront.catalogue.listBranches(id),
+    ];
+    for (const call of calls) {
+        for (const id of ["", ".", ".."]) {
+            assert.ok((await failure(call(id))) instanceof TypeError, `id "${id}"`);
+        }
+    }
+    assert.equal(requests.length, 0);
+
+    await client.deletePackage("../request/x?y=1");
+    assert.equal(requests[0].path, "/api/package/..%2Frequest%2Fx%3Fy%3D1");
+});

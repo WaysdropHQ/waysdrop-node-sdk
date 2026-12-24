@@ -39,6 +39,7 @@ import crypto from "node:crypto";
 import { StorefrontApi } from "./storefront.js";
 import {
     BAD_IDEMPOTENCY_KEY,
+    checkPath,
     isIdempotencyKey,
     readAnswer,
     retryAfterSeconds,
@@ -143,7 +144,7 @@ export class WaysdropClient {
     }
 
     cancelDeliveryRequest(deliveryId: string): Promise<CancelDeliveryResponse> {
-        return this.post(`/api/request/${deliveryId}/cancel`, {});
+        return this.post(`/api/request/${encodeURIComponent(deliveryId)}/cancel`, {});
     }
 
     /**
@@ -173,7 +174,7 @@ export class WaysdropClient {
     }
 
     async deletePackage(packageId: string): Promise<void> {
-        await this.request("DELETE", `/api/package/${packageId}`);
+        await this.request("DELETE", `/api/package/${encodeURIComponent(packageId)}`);
     }
 
     listPackages(currency?: string): Promise<DeliveryPackage[]> {
@@ -320,6 +321,7 @@ export class WaysdropClient {
         body?: unknown,
         extraHeaders: Readonly<Record<string, string>> = {},
     ): Promise<T> {
+        checkPath(path);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.timeout);
 

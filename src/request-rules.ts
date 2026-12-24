@@ -22,6 +22,18 @@ export const badSecret = (name: string): TypeError =>
         `${name} is empty, or has a space, line break or other character that can't be in it. Copy it again.`,
     );
 
+/**
+ * Refuses a path with a missing id in it. Ids are encoded, but an empty one,
+ * `.` and `..` stay as they are: the call would reach another route, with
+ * your key.
+ */
+export function checkPath(path: string): void {
+    const [, ...parts] = path.split("?", 1)[0]!.split("/");
+    if (parts.some((part) => /^\.{0,2}$/.test(part))) {
+        throw new TypeError("An id in this call is empty, or is not an id.");
+    }
+}
+
 /** Seconds of a delta-seconds `Retry-After`, else undefined (HTTP dates are ignored). */
 export function retryAfterSeconds(header: string | null): number | undefined {
     if (!header || !/^\d{1,6}$/.test(header.trim())) return undefined;

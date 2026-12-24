@@ -16,6 +16,7 @@
     - `fetchOpenIdConfiguration` throws an `OAuthError`, with the same message as before.
     - `getDiscovery` and `fetchOpenIdConfiguration` have a time limit, as the other calls: the client's `timeout`, or a third argument (30 seconds).
     - A `clientSecret`, access token or `shopperToken` with a space, line break or other character that can't be in a header is a `TypeError` before anything is sent. It never repeats the value.
+    - An id that is empty, `.` or `..` is a `TypeError`, and `cancelDeliveryRequest` and `deletePackage` encode theirs: a wrong id could reach another route with your key.
     - The key and secret are now private fields (`#`), so a client wrapped in a JavaScript `Proxy` may fail. Wrap your own functions instead.
 - **Price offers in the Storefront API.** `storefront.priceOffers`: `bounds`, `make`, `list`, `get`, `accept`, `counter`, `decline`, `withdraw`. A signed-in shopper offers your store a lower price on a product whose `takesPriceOffers` is true. Every call takes the `shopperToken`; those that change something also take an `idempotencyKey` and need a phone sign-in. Your store answers in Waysdrop.
 - **Buy at the agreed price.** `priceOfferId` on the items of `orders.quote` and `orders.create`, when the offer's `canOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `priceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `priceOfferId`.
