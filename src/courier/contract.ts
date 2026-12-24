@@ -1638,7 +1638,7 @@ export type PingEvent = CourierEventOf<"ping", {
     message: string;
 }>;
 
-/** The nine event types Waysdrop sends a courier company. */
+/** The ten event types Waysdrop sends a courier company. */
 export const COURIER_EVENT_TYPES = [
     "job.requested",
     "job.request_closed",

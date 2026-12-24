@@ -308,7 +308,7 @@ function eventTypes(contract) {
     const list = events.map((e) => `    ${JSON.stringify(e.type)},\n`).join("");
     return [
         ...events.map((e) => e.text),
-        comment("The nine event types Waysdrop sends a courier company.") +
+        comment("The ten event types Waysdrop sends a courier company.") +
             `export const COURIER_EVENT_TYPES = [\n${list}] as const;\n`,
         `export type CourierEventType = (typeof COURIER_EVENT_TYPES)[number];\n`,
         comment(

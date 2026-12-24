@@ -51,7 +51,7 @@ import { WaysdropClient } from "@waysdrop/sdk";
 const client = new WaysdropClient({
     apiKey: process.env.WAYSDROP_API_KEY!,
     displayCurrency: "NGN", // optional default for pricing / wallet / deliveries
-    correlationId: "req-123", // optional X-Correlation-Id header
+    correlationId: "req-7f3a9c21", // optional: 8 to 64 letters, digits, _ or -
     baseUrl: "https://staging-api.waysdrop.com", // optional override
     timeout: 30_000, // ms, default 30s
 });
