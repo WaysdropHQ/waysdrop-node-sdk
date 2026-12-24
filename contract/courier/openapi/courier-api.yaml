@@ -14,7 +14,7 @@ info:
         - **Stop**: one place on the job. A job has at least one `PICKUP` and one `DROPOFF`.
 
         ## Your first call
-        On the courier website the company's owner opens **API** and presses "Create test key". No approval is needed. Then, from your server:
+        On the courier website the company's owner opens **API**, presses "Create a test key", gives it a name and presses "Create key". No approval is needed. Then, from your server:
         ```
         curl https://api.waysdrop.com/api/courier/me -H "api-key: wsc_test_YOUR_KEY"
         ```
@@ -38,7 +38,9 @@ info:
 
         **A job the customer pays later:** make one with `price_offer`. `acceptJob` answers `PENDING_PAYMENT`; then play `customer_pays`, or `customer_misses_payment` to see it open again. As in a real job, the rider who accepted can't accept it again: use another rider from `offers`, or make a new practice job.
 
-        **See things go wrong, on purpose:** `wrongCode` gives `CODE_INVALID`, and five times `CODE_LOCKED` (for 60 seconds); `standTooFar` gives `TOO_FAR_FROM_STOP`; `another_courier_accepts`, then `acceptJob`, gives `OFFER_NOT_FOUND`; `customer_cancels` sends `job.cancelled`. Waits are seconds here, minutes in real life.
+        **See things go wrong, on purpose:** `wrongCode` gives `CODE_INVALID`, and five times `CODE_LOCKED` (for 60 seconds); `standTooFar` gives `TOO_FAR_FROM_STOP`; `another_courier_accepts`, then `acceptJob`, gives `ALREADY_ASSIGNED`; `customer_cancels` sends `job.request_closed` on a request and `job.cancelled` on your job. Practice shortens two waits to seconds: the 5 minutes before a drop-off can fail, and the last wait.
+
+        **What practice can't show:** `RIDER_IS_OWNER`, `TOO_MANY_UNPAID`, an invitation that waits, is declined or ends (a rider you invite is on the team at once), `job.unassigned` and jobs through a sorting centre. Vehicle type ids are not the live ones: never hard-code them. An event that nobody asked for, such as a request running out, may come a little late.
 
         **Go live:** the owner asks for live access on the website, Waysdrop checks the company once, the owner makes a live key and adds a live webhook address. You change only the key.
 
@@ -161,7 +163,7 @@ info:
         | `job.request_closed` | None of your riders can take it any more. When the time simply ran out, this comes when Waysdrop next asks for couriers, not at that minute: go by `expiresAt` |
         | `job.assigned` | A rider of yours has the job, or it moved to another rider of yours |
         | `job.unassigned` | The job left your company. Treat every `reason` the same: tell the rider to stop |
-        | `job.changed` | Its state, stops or pay changed, or a request got more time or opened again. Also when a package is collected, and when staff decide about the pay of a failed pickup. One collection can send two: the status, then the stops |
+        | `job.changed` | Its state, stops or pay changed, or a request got more time or opened again. Also when a package is collected, and when staff decide about the pay of a failed pickup. One collection sends several, for the status and for the stops, in no promised order. With `PAYMENT_MISSED` and `expiresAt` null, none of your riders can take the job now: don't wait for another event |
         | `job.cancelled` | It was cancelled |
         | `job.completed` | It is over: delivered, partly delivered or returned |
         | `rider.updated` | A rider answered an invitation, left, or changed |
@@ -381,8 +383,13 @@ paths:
                                           offers:
                                               - riderId: "0193b2f4-0000-7000-8000-00000000a101"
                                                 riderName: Tunde Example
-                                                expiresAt: "2026-12-24T09:05:00.000Z"
+                                                expiresAt: "2026-12-24T09:30:00.000Z"
                                                 distanceToPickupKm: 3
+                                                nextJob: false
+                                              - riderId: "0193b2f4-0000-7000-8000-00000000a102"
+                                                riderName: Amina Example
+                                                expiresAt: "2026-12-24T09:30:00.000Z"
+                                                distanceToPickupKm: 5
                                                 nextJob: false
                                           pay:
                                               amountMinor: "150000"
@@ -1512,7 +1519,7 @@ paths:
                 | `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
                 | `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
                 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
-                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup. | Fix the field in `details.field`. |
                 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
                 | `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
                 | `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
@@ -2047,7 +2054,7 @@ paths:
                 | `PROOF_NOT_FOUND` | 404 | A proof is unknown, used, older than 24 hours, or for another stop or rider. | Upload it again with `uploadProof`. |
                 | `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
                 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
-                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup. | Fix the field in `details.field`. |
                 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
                 | `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
                 | `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
@@ -2304,7 +2311,7 @@ paths:
                 | `ON_SORTING_ROUTE` | 409 | The job goes through a sorting centre. | Run it in the Waysdrop app. |
                 | `RIDER_NOT_ELIGIBLE` | 422 | This rider cannot take the job or vehicle. | See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider. |
                 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
-                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup. | Fix the field in `details.field`. |
                 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
                 | `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
                 | `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
@@ -2669,7 +2676,7 @@ paths:
                                 message: Done
                                 data:
                                     jobId: "0193b2f4-0000-7000-8000-00000000d001"
-                                    status: PACKAGE_COLLECTED
+                                    status: IN_TRANSIT
                                     riderId: "0193b2f4-0000-7000-8000-00000000a101"
                                     actions: []
                                     nextStopId: "0193b2f4-0000-7000-8000-00000000c002"
@@ -2763,7 +2770,7 @@ paths:
                 scope: Per key.
             summary: See your practice events
             description: |
-                The same bodies a webhook address gets, so you can learn them before you have one.
+                The same bodies a webhook address gets, so you can learn them before you have one. They cover practice jobs, riders and vehicles of the last 7 days.
 
                 **Permission:** `jobs:read`.
 
@@ -4444,7 +4451,7 @@ webhooks:
             operationId: onJobChanged
             tags: [Webhooks]
             summary: "The state, stops or pay of your job changed, or a request got more time or opened again."
-            description: "Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). One collection can send two events, first with STATUS and then with STOPS: read the job after each."
+            description: "Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). One collection sends several events, with STATUS and with STOPS, in no promised order: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now."
             security: []
             requestBody:
                 required: true
@@ -5973,7 +5980,7 @@ components:
                 | `RIDER_NOT_FOUND` | 404 | No rider of yours has this id. | Use an `id` from `listRiders`. An invited rider has none until they accept. |
                 | `SECRET_KEY_IN_BROWSER` | 403 | The call came from a web page, where anyone can copy the key. | Call from your server, and replace this key. |
                 | `SERVICE_BUSY` | 503 | We cannot check limits right now, so we do not take changes. Reads still work. | Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key`. Nothing was done. |
-                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used, for example a missing location. | Fix the field in `details.field`. |
+                | `STOPS_INVALID_INPUT` | 400 | A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup. | Fix the field in `details.field`. |
                 | `STOP_NOT_FOUND` | 404 | No such stop, or this rider does not have its job. | Read the job: check `riderId` and the stop ids. |
                 | `STOP_OUT_OF_ORDER` | 409 | Another stop comes first. | Work on the job's `nextStopId`. |
                 | `STOP_TRANSITION_CONFLICT` | 409 | The stop cannot do this in its current state. | Read the job and look at the `actions` of the stop. `details.refusal`, `details.canFailAt` or `details.graceEndsAt` can say more. |
@@ -6867,7 +6874,7 @@ components:
                 - `three_drops`: one pickup, three drop-offs
                 - `pay_on_delivery`: the receiver pays before you hand over
                 - `price_offer`: the customer pays only after you accept, so `acceptJob` answers `PENDING_PAYMENT`
-                - `return`: the drop-off fails and the goods go back
+                - `return`: nobody can take the drop-off. Arrive and call `failStop`, then take the goods back
             enum: [simple, three_drops, pay_on_delivery, price_offer, return]
         PracticeEvent:
             type: string
@@ -6875,13 +6882,13 @@ components:
                 What the other side does.
 
                 - `sender_confirms_pickup`: the sender confirms the rider's code, once the rider has arrived
-                - `receiver_pays`: the receiver pays, in a `pay_on_delivery` job, once the goods are collected
-                - `customer_pays`: the customer pays, in a `price_offer` job you accepted. The job is then yours
-                - `customer_misses_payment`: the customer does not pay in time. The request opens again, but the rider who accepted can't accept it again, as in a real job; the second time the job is cancelled
-                - `customer_changes_address`: a drop-off moves
-                - `customer_cancels`: the customer cancels
-                - `another_courier_accepts`: someone else takes the request
-                - `request_expires`: nobody answered in time
+                - `receiver_pays`: the receiver pays, in a `pay_on_delivery` job, once the goods are collected. No webhook: `collect.status` on the job turns `PAID`
+                - `customer_pays`: the customer pays, in a `price_offer` job you accepted. The job is then yours, unless that rider has another running job by now
+                - `customer_misses_payment`: the customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again, as in a real job. The second time the job is cancelled (`job.request_closed`)
+                - `customer_changes_address`: a drop-off the rider has not arrived at yet moves, on a job you have
+                - `customer_cancels`: the customer cancels. On a request you get `job.request_closed`; on your job `job.cancelled`, and only until the goods are collected
+                - `another_courier_accepts`: someone else takes the request. Not while the customer is paying
+                - `request_expires`: nobody answered in time. Not while the customer is paying
             enum:
                 - sender_confirms_pickup
                 - receiver_pays
@@ -6907,7 +6914,7 @@ components:
             properties:
                 items:
                     type: array
-                    description: "The last 100 events of practice jobs, newest first. No pages."
+                    description: "The last 100 practice events, newest first. No pages."
                     items:
                         $ref: "../schemas/webhooks/v2/envelope.json"
         JobRequestPage:

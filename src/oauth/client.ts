@@ -1,6 +1,7 @@
 import type {
     UserInfo,
     TokenResponse,
+    OAuthErrorBody,
     DiscoveryDocument,
     OAuthClientOptions,
     ExchangeCodeParams,
@@ -8,11 +9,13 @@ import type {
 } from "./types.js";
 import { buildAuthorizeUrl } from "./authorize.js";
 import { fetchOpenIdConfiguration } from "./discovery.js";
+import { readAnswer } from "../request-rules.js";
 import { OAuthError, inferOAuthIssuer, validateClientId } from "./errors.js";
 
 export class OAuthClient {
     private readonly clientId: string;
-    private readonly clientSecret?: string;
+    // `#`: neither `console.log(client)` nor JSON shows the secret.
+    readonly #clientSecret?: string;
     private readonly redirectUri: string;
     private readonly issuer: string;
     private readonly timeout: number;
@@ -22,7 +25,7 @@ export class OAuthClient {
     constructor(options: OAuthClientOptions) {
         validateClientId(options.clientId);
         this.clientId = options.clientId;
-        this.clientSecret = options.clientSecret;
+        this.#clientSecret = options.clientSecret;
         this.redirectUri = options.redirectUri;
         this.issuer = (
             options.issuer ?? inferOAuthIssuer(options.clientId)
@@ -56,7 +59,7 @@ export class OAuthClient {
             code: params.code,
             redirect_uri: this.redirectUri,
             client_id: this.clientId,
-            ...(this.clientSecret ? { client_secret: this.clientSecret } : {}),
+            ...(this.#clientSecret ? { client_secret: this.#clientSecret } : {}),
             ...(params.codeVerifier
                 ? { code_verifier: params.codeVerifier }
                 : {}),
@@ -68,7 +71,7 @@ export class OAuthClient {
             grant_type: "refresh_token",
             refresh_token: refreshToken,
             client_id: this.clientId,
-            ...(this.clientSecret ? { client_secret: this.clientSecret } : {}),
+            ...(this.#clientSecret ? { client_secret: this.#clientSecret } : {}),
         });
     }
 
@@ -76,7 +79,7 @@ export class OAuthClient {
         await this.request("POST", "/oauth/revoke", {
             token,
             client_id: this.clientId,
-            ...(this.clientSecret ? { client_secret: this.clientSecret } : {}),
+            ...(this.#clientSecret ? { client_secret: this.#clientSecret } : {}),
         });
     }
 
@@ -111,16 +114,19 @@ export class OAuthClient {
                 },
                 body: body ? JSON.stringify(body) : undefined,
                 signal: controller.signal,
+                // Followed, a redirect would carry the secret or token to another address.
+                redirect: "manual",
             });
 
-            const text = await res.text();
-            const parsed = text ? JSON.parse(text) : {};
-
+            const answer = readAnswer(res, await res.text());
+            if ("fault" in answer) {
+                throw new OAuthError(res.status, { message: answer.fault });
+            }
             if (!res.ok) {
-                throw new OAuthError(res.status, parsed);
+                throw new OAuthError(res.status, answer.json as OAuthErrorBody);
             }
 
-            return parsed as T;
+            return answer.json as T;
         } finally {
             clearTimeout(timer);
         }

@@ -94,3 +94,15 @@ test("the header as Node gives it: one, none, or repeated", () => {
 test("parsed JSON instead of the raw body says how to fix it", () => {
     assert.throws(() => constructCourierEvent({ id: "evt_1" }, "t=1,v1=a", "s"), /express\.raw/);
 });
+
+test("the website's test button: a ping passes, and is none of the nine types", () => {
+    const body = JSON.stringify({
+        id: "evt_0193b2f4-1c2d-7a3b-9c4d-5e6f7a8b9c17",
+        type: "ping",
+        livemode: true,
+        data: { object: { object: "ping", id: "0193b2f4-0000-7000-8000-00000000a0e1", message: "Test event" } },
+    });
+    const event = constructCourierEvent(body, `t=${T},v1=${sign("whsec_a", body)}`, "whsec_a", at(T));
+    assert.equal(event.type, "ping");
+    assert.ok(!COURIER_EVENT_TYPES.includes(event.type));
+});

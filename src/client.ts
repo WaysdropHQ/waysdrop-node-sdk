@@ -40,14 +40,22 @@ import { StorefrontApi } from "./storefront.js";
 import {
     BAD_IDEMPOTENCY_KEY,
     isIdempotencyKey,
+    readAnswer,
     retryAfterSeconds,
 } from "./request-rules.js";
-import { inferBaseUrl, validateApiKey, toWaysdropError } from "./errors.js";
+import {
+    inferBaseUrl,
+    WaysdropError,
+    validateApiKey,
+    toWaysdropError,
+    type WaysdropErrorBody,
+} from "./errors.js";
 
 type QueryParams = Record<string, string | number | undefined>;
 
 export class WaysdropClient {
-    private readonly apiKey: string;
+    // `#`: neither `console.log(client)` nor JSON shows the key.
+    readonly #apiKey: string;
     private readonly baseUrl: string;
     private readonly timeout: number;
     private readonly displayCurrency?: string;
@@ -63,7 +71,7 @@ export class WaysdropClient {
 
     constructor(options: WaysdropClientOptions) {
         validateApiKey(options.apiKey);
-        this.apiKey = options.apiKey;
+        this.#apiKey = options.apiKey;
         this.baseUrl = (
             options.baseUrl ?? inferBaseUrl(options.apiKey)
         ).replace(/\/$/, "");
@@ -317,7 +325,7 @@ export class WaysdropClient {
 
         const headers: Record<string, string> = {
             ...extraHeaders,
-            "api-key": this.apiKey,
+            "api-key": this.#apiKey,
             Accept: "application/json",
         };
         if (this.correlationId) {
@@ -333,25 +341,34 @@ export class WaysdropClient {
                 headers,
                 body: body !== undefined ? JSON.stringify(body) : undefined,
                 signal: controller.signal,
+                // Followed, a redirect would carry the key to another address.
+                redirect: "manual",
             });
 
             if (response.status === 204) {
                 return undefined as T;
             }
 
-            const text = await response.text();
-            const parsed = text ? JSON.parse(text) : {};
+            const answer = readAnswer(response, await response.text());
+            const wait = retryAfterSeconds(response.headers.get("Retry-After"));
+            if ("fault" in answer) {
+                throw new WaysdropError({
+                    statusCode: response.status,
+                    message: answer.fault,
+                    retryAfterSeconds: wait,
+                });
+            }
+            const parsed = answer.json;
 
             if (!response.ok) {
+                const body = parsed as Partial<WaysdropErrorBody>;
                 throw toWaysdropError({
-                    statusCode: parsed.statusCode ?? response.status,
-                    message: parsed.message ?? response.statusText,
-                    details: parsed.details,
-                    quota: parsed.quota,
-                    path: parsed.path,
-                    retryAfterSeconds: retryAfterSeconds(
-                        response.headers.get("Retry-After"),
-                    ),
+                    statusCode: body.statusCode ?? response.status,
+                    message: body.message ?? response.statusText,
+                    details: body.details,
+                    quota: body.quota,
+                    path: body.path,
+                    retryAfterSeconds: wait,
                 });
             }
 

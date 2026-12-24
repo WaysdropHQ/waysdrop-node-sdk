@@ -514,6 +514,8 @@ try {
 
 `err.code` is `details.code` (`MULTI_STOP_ERROR_STATUS` lists the multi-stop codes with their status), `err.field` and `err.reason` are `details.field` and `details.reason`, and `err.retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `err.statusCode`.
 
+An answer that is not JSON (a proxy's error page) or a redirect is a `WaysdropError` too, with its `statusCode` and no `code`. Redirects are never followed, so your key only goes to the address you set.
+
 ---
 
 ## Types
@@ -615,10 +617,12 @@ Every write is sent with an `Idempotency-Key`, so Waysdrop never does it twice. 
 | What happened                             | Sent again?                                                                          |
 | ----------------------------------------- | ------------------------------------------------------------------------------------ |
 | No connection, or no answer in time       | Yes                                                                                  |
-| `429`, or `503` `SERVICE_BUSY`            | Yes, after `Retry-After`. If that is over a minute, you get the error at once         |
-| Anything else                             | No. That includes `503` `CODE_UNAVAILABLE`: the receiver has a new code, so ask for it |
+| `429`, or `SERVICE_BUSY`                  | Yes                                                                                  |
+| `INTERNAL_ERROR`, or a `500`, `502`, `503` or `504` from a proxy | Yes                                                         |
+| `IDEMPOTENCY_REQUEST_IN_PROGRESS`: the first try is still being handled | Yes                                                  |
+| Anything else                             | No. That includes `CODE_UNAVAILABLE`: the receiver has a new code, so ask for it      |
 
-The wait is `Retry-After` (or half a second), doubled each time, plus a random part of a second.
+The wait is `Retry-After` (or half a second), doubled each time, at most a minute, plus a random part of a second. If `Retry-After` is over a minute, you get the error at once.
 
 To be able to repeat an action after your program restarts, make the key yourself and save it first:
 
@@ -627,7 +631,7 @@ const idempotencyKey = crypto.randomUUID(); // save it with the action, then:
 await courier.acceptJob(jobId, { riderId }, { idempotencyKey });
 ```
 
-A failed write has the key it used in `err.idempotencyKey`. After `REQUEST_TIMED_OUT`, `CONNECTION_FAILED`, `INTERNAL_ERROR` or `IDEMPOTENCY_REQUEST_IN_PROGRESS`, send the same call with that key.
+A failed write has the key it used in `err.idempotencyKey`. When a call still fails after its retries, send the same call with that key later.
 
 `sendRiderLocations` has no key: sending a position twice does no harm. Send `capturedAt`, so a late one is not taken for a new one.
 
@@ -692,6 +696,17 @@ app.post("/webhooks/waysdrop", express.raw({ type: "application/json" }), async 
 ```
 
 `event` is one of nine types (`COURIER_EVENT_TYPES`). Switch on `event.type`, and `event.data.object` has that event's fields. Events carry ids and states, never customer details: read the job with `getJob` and work with that. Always pass the raw bytes, not parsed JSON. A message more than 5 minutes old is refused.
+
+The test button on the courier website sends an event with the type `ping`. It is not one of the nine and not about a job, and from a live address its `livemode` is `true`. Answer 2xx and do nothing else, as for any type you don't know:
+
+```typescript
+switch (event.type) {
+    case "job.requested":
+        await offerToRiders(event.data.object.id);
+        break;
+    default: // `ping`, or a type from a newer API: nothing to do
+}
+```
 
 ---
 

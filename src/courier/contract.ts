@@ -272,7 +272,7 @@ export const COURIER_ERROR_STATUS = {
      */
     SERVICE_BUSY: 503,
     /**
-     * A value cannot be used, for example a missing location.
+     * A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup.
      *
      * Fix the field in `details.field`.
      */
@@ -961,7 +961,7 @@ export type CreatePracticeJobRequest = {
  * - `three_drops`: one pickup, three drop-offs
  * - `pay_on_delivery`: the receiver pays before you hand over
  * - `price_offer`: the customer pays only after you accept, so `acceptJob` answers `PENDING_PAYMENT`
- * - `return`: the drop-off fails and the goods go back
+ * - `return`: nobody can take the drop-off. Arrive and call `failStop`, then take the goods back
  */
 export type PracticeScenario = "simple" | "three_drops" | "pay_on_delivery" | "price_offer" | "return";
 
@@ -969,13 +969,13 @@ export type PracticeScenario = "simple" | "three_drops" | "pay_on_delivery" | "p
  * What the other side does.
  *
  * - `sender_confirms_pickup`: the sender confirms the rider's code, once the rider has arrived
- * - `receiver_pays`: the receiver pays, in a `pay_on_delivery` job, once the goods are collected
- * - `customer_pays`: the customer pays, in a `price_offer` job you accepted. The job is then yours
- * - `customer_misses_payment`: the customer does not pay in time. The request opens again, but the rider who accepted can't accept it again, as in a real job; the second time the job is cancelled
- * - `customer_changes_address`: a drop-off moves
- * - `customer_cancels`: the customer cancels
- * - `another_courier_accepts`: someone else takes the request
- * - `request_expires`: nobody answered in time
+ * - `receiver_pays`: the receiver pays, in a `pay_on_delivery` job, once the goods are collected. No webhook: `collect.status` on the job turns `PAID`
+ * - `customer_pays`: the customer pays, in a `price_offer` job you accepted. The job is then yours, unless that rider has another running job by now
+ * - `customer_misses_payment`: the customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again, as in a real job. The second time the job is cancelled (`job.request_closed`)
+ * - `customer_changes_address`: a drop-off the rider has not arrived at yet moves, on a job you have
+ * - `customer_cancels`: the customer cancels. On a request you get `job.request_closed`; on your job `job.cancelled`, and only until the goods are collected
+ * - `another_courier_accepts`: someone else takes the request. Not while the customer is paying
+ * - `request_expires`: nobody answered in time. Not while the customer is paying
  */
 export type PracticeEvent = "sender_confirms_pickup" | "receiver_pays" | "customer_pays" | "customer_misses_payment" | "customer_changes_address" | "customer_cancels" | "another_courier_accepts" | "request_expires";
 
@@ -987,7 +987,7 @@ export type PlayPracticeEventRequest = {
 
 /** What your webhook address would have got. */
 export type PracticeEventList = {
-    /** The last 100 events of practice jobs, newest first. No pages. */
+    /** The last 100 practice events, newest first. No pages. */
     items: Array<CourierEvent>;
 };
 
@@ -1510,7 +1510,7 @@ export type JobUnassignedEvent = CourierEventOf<"job.unassigned", {
 /**
  * `job.changed`: The state, stops or pay of your job changed, or a request got more time or opened again.
  *
- * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). One collection can send two events, first with STATUS and then with STOPS: read the job after each.
+ * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). One collection sends several events, with STATUS and with STOPS, in no promised order: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now.
  */
 export type JobChangedEvent = CourierEventOf<"job.changed", {
     object: "job";
@@ -1913,7 +1913,7 @@ export interface CourierApi {
     /**
      * See your practice events.
      *
-     * The same bodies a webhook address gets, so you can learn them before you have one.
+     * The same bodies a webhook address gets, so you can learn them before you have one. They cover practice jobs, riders and vehicles of the last 7 days.
      *
      * **Permission:** `jobs:read`.
      *

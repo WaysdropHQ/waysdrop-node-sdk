@@ -5,7 +5,8 @@ import {
     isIdempotencyKey,
     retryAfterSeconds,
 } from "../request-rules.js";
-import type { CourierErrorDetails } from "./errors.js";
+import type { CourierErrorCode } from "./contract.js";
+import type { CourierClientErrorCode, CourierErrorDetails } from "./errors.js";
 import { clientError, CourierError } from "./errors.js";
 import type { CourierClientOptions, WriteOptions } from "./options.js";
 
@@ -123,11 +124,23 @@ const MAX_WAIT_SECONDS = 60;
 /** The first wait when Waysdrop named none. */
 const FIRST_WAIT_SECONDS = 0.5;
 
+const SENT_AGAIN: ReadonlySet<string> = new Set([
+    "CONNECTION_FAILED",
+    "REQUEST_TIMED_OUT",
+    "SERVICE_BUSY",
+    "INTERNAL_ERROR",
+    "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+] satisfies (CourierErrorCode | CourierClientErrorCode)[]);
+
+/** With these and no code of ours, something in front of the API answered. */
+const GATEWAY_FAILED: ReadonlySet<number | null> = new Set([500, 502, 503, 504]);
+
 /**
  * Seconds to wait before the same call is sent again, or null when it must not
- * be. Sent again: no answer, no answer in time, 429, and a 503 that says
- * nothing was done. Not a 503 with another code: `CODE_UNAVAILABLE` needs a
- * new code from the receiver, and the old one would count as a wrong guess.
+ * be. Sent again: no answer, no answer in time, 429, a server that failed or
+ * was busy, and our own first try that is still being handled. The key makes
+ * that safe. Never by status alone: `CODE_UNAVAILABLE` needs a new code from
+ * the receiver, and the old one would count as a wrong guess.
  *
  * The wait is `Retry-After` (or half a second), doubled for each retry before
  * this one, plus a random part of a second so that servers don't come back
@@ -139,11 +152,9 @@ export function retryWait(
     random: number,
 ): number | null {
     const again =
-        code === "CONNECTION_FAILED" ||
-        code === "REQUEST_TIMED_OUT" ||
+        SENT_AGAIN.has(code) ||
         statusCode === 429 ||
-        (statusCode === 503 &&
-            (code === "SERVICE_BUSY" || code === "UNEXPECTED_RESPONSE"));
+        (code === "UNEXPECTED_RESPONSE" && GATEWAY_FAILED.has(statusCode));
     if (!again) return null;
     const first = retryAfterSeconds ?? FIRST_WAIT_SECONDS;
     if (first > MAX_WAIT_SECONDS) return null;

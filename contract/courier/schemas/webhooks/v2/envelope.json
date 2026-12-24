@@ -36,7 +36,7 @@
     },
     "livemode": {
       "type": "boolean",
-      "description": "true on the live API, false on staging."
+      "description": "true for a real change. false for courier practice events (made with a test key), and for everything on staging."
     },
     "account": {
       "type": "object",

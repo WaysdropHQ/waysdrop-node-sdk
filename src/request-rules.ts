@@ -13,3 +13,32 @@ export function retryAfterSeconds(header: string | null): number | undefined {
     if (!header || !/^\d{1,6}$/.test(header.trim())) return undefined;
     return Number(header.trim());
 }
+
+/** The parsed answer, or in plain words why there is none. */
+export type Answer = { json: unknown } | { fault: string };
+
+/**
+ * Reads an answer's text. A redirect, or a text that is not JSON (a proxy's
+ * HTML page), is a `fault`. The fault never repeats the text or the address:
+ * we don't know who wrote them. An empty text is `{}`.
+ */
+export function readAnswer(
+    { ok, status }: Pick<Response, "ok" | "status">,
+    text: string,
+): Answer {
+    if (status >= 300 && status < 400) {
+        return {
+            fault: `The answer is a redirect (status ${status}). It is not followed, because your credentials would go along.`,
+        };
+    }
+    const fault = `The answer (status ${status}) is not from the Waysdrop API.`;
+    let json: unknown;
+    try {
+        json = text ? JSON.parse(text) : {};
+    } catch {
+        return { fault };
+    }
+    // An error is always an object; `null` or a plain text is somebody else's.
+    const readable = ok || (typeof json === "object" && json !== null);
+    return readable ? { json } : { fault };
+}

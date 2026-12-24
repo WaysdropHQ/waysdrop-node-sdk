@@ -173,7 +173,7 @@ test("an answer that is not from the API is one clear error, without its text", 
         { status: 200, body: html },
         { status: 200, body: "null" },
         { status: 404, body: { message: "Not found" } },
-    ));
+    ), { maxRetries: 0 });
     const statuses = [];
     for (let i = 0; i < 4; i++) {
         const err = await failure(client.getCourierAccount());
@@ -221,11 +221,29 @@ test("each action gets its own key, and the caller's key is used when given", as
     assert.equal(requests.length, 3);
 });
 
-test("no other error is sent again: 4xx, 500, and a 503 that needs a new code", async (t) => {
+test("a failed server, a proxy and our own first try are waited for: same key, same body", async (t) => {
+    const page = (status) => ({ status, body: "<html></html>", headers: NOW });
+    const again = [
+        apiError(500, "INTERNAL_ERROR", {}, NOW),
+        apiError(409, "IDEMPOTENCY_REQUEST_IN_PROGRESS", {}, NOW),
+        page(500), page(502), page(503), page(504),
+    ];
+    const { client, requests } = await setup(t, inTurn(...again.flatMap((e) => [e, ok({ status: "ASSIGNED" })])));
+    for (let i = 0; i < again.length; i++) {
+        assert.deepEqual(await accept(client), { status: "ASSIGNED" });
+        const [first, second] = requests.slice(i * 2);
+        assert.ok(first.headers["idempotency-key"]);
+        assert.equal(second.headers["idempotency-key"], first.headers["idempotency-key"]);
+        assert.ok(second.raw.equals(first.raw));
+    }
+    assert.equal(requests.length, again.length * 2);
+});
+
+test("no other error is sent again: 4xx, another 500, and a code that is used up", async (t) => {
     const never = [
         [400, "VALIDATION_FAILED"], [401, "API_KEY_INVALID"], [403, "API_KEY_SCOPE_REQUIRED"],
-        [404, "OFFER_NOT_FOUND"], [409, "ALREADY_ASSIGNED"], [409, "IDEMPOTENCY_REQUEST_IN_PROGRESS"],
-        [422, "TOO_FAR_FROM_STOP"], [423, "CODE_LOCKED"], [500, "INTERNAL_ERROR"], [503, "CODE_UNAVAILABLE"],
+        [404, "OFFER_NOT_FOUND"], [409, "ALREADY_ASSIGNED"], [409, "CODE_UNAVAILABLE"],
+        [422, "TOO_FAR_FROM_STOP"], [423, "CODE_LOCKED"], [500, "SOMETHING_NEW"], [503, "CODE_UNAVAILABLE"],
     ];
     const { client, requests } = await setup(t, (_r, i) => apiError(...never[i], { retryAfterSeconds: 0 }, NOW));
     for (const [, code] of never) assert.equal((await failure(accept(client))).code, code);
@@ -254,8 +272,14 @@ test("the wait: Retry-After, doubled each time, a random part, at most a minute"
     assert.equal(wait({ retryAfterSeconds: 10 }, 1), 20);
     assert.equal(wait({ retryAfterSeconds: 40 }, 1), 60);
     assert.equal(wait({ retryAfterSeconds: 61 }), null);
-    assert.equal(wait({ code: "UNEXPECTED_RESPONSE", statusCode: 503 }), 0.5);
-    assert.equal(wait({ code: "UNEXPECTED_RESPONSE", statusCode: 502 }), null);
+    for (const statusCode of [500, 502, 503, 504]) {
+        assert.equal(wait({ code: "UNEXPECTED_RESPONSE", statusCode }), 0.5);
+    }
+    for (const statusCode of [200, 307, 404]) {
+        assert.equal(wait({ code: "UNEXPECTED_RESPONSE", statusCode }), null);
+    }
+    assert.equal(wait({ code: "INTERNAL_ERROR", statusCode: 500 }, 1), 1);
+    assert.equal(wait({ code: "IDEMPOTENCY_REQUEST_IN_PROGRESS", statusCode: 409, retryAfterSeconds: 2 }), 2);
     assert.equal(wait({ code: "CONNECTION_FAILED", statusCode: null }), 0.5);
 });
 
