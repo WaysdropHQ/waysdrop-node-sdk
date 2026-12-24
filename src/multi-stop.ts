@@ -434,6 +434,7 @@ export type WalletDebit = {
     readonly covers: MoneyWire;
     readonly fx: {
         readonly rateUsdToLocal: string | null;
+        /** @deprecated Waysdrop's own name for where the rate came from. */
         readonly source: string | null;
         readonly capturedAt: string | null;
     };

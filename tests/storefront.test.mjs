@@ -388,6 +388,8 @@ test("STOREFRONT_ERROR_STATUS agrees with MULTI_STOP_ERROR_STATUS on shared code
     // A route we can't price is final; a storefront price that is missing right now is not.
     assert.equal(MULTI_STOP_ERROR_STATUS.PRICING_UNAVAILABLE, 422);
     assert.equal(STOREFRONT_ERROR_STATUS.PRICING_UNAVAILABLE, 503);
+    assert.equal(STOREFRONT_ERROR_STATUS.ADDRESS_OUT_OF_SERVICE_AREA, 422);
+    assert.equal(STOREFRONT_ERROR_STATUS.ACCOUNT_CLOSED, 403);
     assert.equal(STOREFRONT_ERROR_STATUS.SHOPPER_TOKEN_INVALID, 401);
     assert.equal(STOREFRONT_ERROR_STATUS.STORE_NOT_TRADING, 403);
     assert.equal(STOREFRONT_ERROR_STATUS.PAYMENT_START_FAILED, 503);

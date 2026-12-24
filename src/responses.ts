@@ -274,12 +274,13 @@ export type DeliveryRequestDebit = Pick<WalletDebit, "amount" | "covers">;
 
 /**
  * Your part of the payment of a `createDeliveryRequest`. A retry with the same
- * `idempotencyKey` can leave out every field but `status` and `method`.
+ * `idempotencyKey` can leave out every field but `status`.
  */
 export type DeliveryRequestPayment = {
     /** `PAID` also when you owe nothing (`RECIPIENT`). `PENDING`: the CHECKOUT is not paid yet. */
     status: "PAID" | "PENDING";
-    method: "WALLET" | "CHECKOUT";
+    /** How the delivery was paid. A retry leaves it out when you owed nothing. */
+    method?: "WALLET" | "CHECKOUT";
     walletChannel?: "MERCHANT";
     /** As in the `payment.*` webhooks. */
     reference?: string;
