@@ -14,7 +14,7 @@ export type WaysdropErrorBody = {
  * `details.code` values any `/api/*` call can return, with their HTTP status:
  * the request can't be read, the key is refused, a limit is reached, or
  * Waysdrop is busy. `err.nextStep` says what to do about a refused key, a
- * limit and `SERVICE_BUSY`.
+ * limit, `MAINTENANCE` and `SERVICE_BUSY`.
  */
 export const COMMON_ERROR_STATUS = {
     /** A field is wrong: see `err.errors`. */
