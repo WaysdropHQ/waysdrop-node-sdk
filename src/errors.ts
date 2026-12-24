@@ -182,7 +182,7 @@ export const STOREFRONT_ERROR_STATUS = {
     PACKAGE_TOO_HEAVY_FOR_TYPE: 422,
     PAYMENT_UNAVAILABLE: 422,
     /** Sign-in: we don't text numbers of this country. Let the shopper sign in with an email. */
-    PHONE_COUNTRY_NOT_SUPPORTED: 422,
+    PHONE_COUNTRY_UNAVAILABLE: 422,
     PICKUP_BRANCH_MISMATCH: 422,
     /** This store's orders can't be collected: use DELIVERY. */
     PICKUP_UNAVAILABLE: 422,
@@ -196,7 +196,7 @@ export const STOREFRONT_ERROR_STATUS = {
     /** The address is farther than the store delivers. */
     STORE_OUT_OF_RANGE: 422,
     LOGIN_RATE_LIMITED: 429,
-    /** `details.limit` says which limit. `TOO_MANY_LIVE` has no wait: an open offer must be answered or withdrawn first. */
+    /** `details.limit` says which limit. Always has a wait, except `TOO_MANY_LIVE`: an open offer must be answered or withdrawn first. */
     PRICE_OFFER_LIMIT: 429,
     PROMO_RATE_LIMITED: 429,
     QUOTE_RATE_LIMITED: 429,

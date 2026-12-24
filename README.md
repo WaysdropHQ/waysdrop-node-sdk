@@ -560,7 +560,7 @@ try {
 
 `err.code` is `details.code` (`MULTI_STOP_ERROR_STATUS` lists the multi-stop codes with their status), `err.field` and `err.reason` are `details.field` and `details.reason`, and `err.retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `err.statusCode`.
 
-`COMMON_ERROR_STATUS` has the codes any `/api/*` call can return, and `STOREFRONT_ERROR_STATUS` those of the Storefront API. `PRICING_UNAVAILABLE` is 422 on a delivery (sending it again does not help) and 503 on the Storefront (try again in a moment).
+`COMMON_ERROR_STATUS` has the codes any `/api/*` call can return, and `STOREFRONT_ERROR_STATUS` those of the Storefront API. `PRICING_UNAVAILABLE` is 422 on a delivery or a return quote (sending it again does not help) and 503 on the Storefront (try again in a moment).
 
 | Status | `err.code` | What to do |
 | ------ | ---------- | ---------- |
@@ -568,11 +568,11 @@ try {
 | 401, 403 | `API_KEY_...`, `SECRET_KEY_IN_BROWSER` | The key is missing, wrong, expired, switched off or not allowed here. `err.nextStep` says what to do. |
 | 402 | `API_BILLING_UNPAID` | Top up your merchant wallet. |
 | 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | Change the request. Sending it again does not help. |
-| 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED` | Wait `err.retryAfterSeconds`. |
+| 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED`, and the Storefront's limits | Wait `err.retryAfterSeconds`. Only a `PRICE_OFFER_LIMIT` with `err.details.limit` `TOO_MANY_LIVE` has none: an open offer must be answered or withdrawn first. |
 | 503 | `MAINTENANCE` | Nothing was done. Send it again after `err.retryAfterSeconds`, with the same `idempotencyKey`. |
 | 503 | `SERVICE_BUSY` | The problem is on our side. Keep the key and the shopper token, and try again after `err.retryAfterSeconds`, with the same `idempotencyKey`. |
 
-`err.nextStep` is for you and your team: don't show it to shoppers. Log `err.correlationId`, and send it to Waysdrop support when you need help.
+`err.nextStep` is always there on a refused key, a 429, `MAINTENANCE` and `SERVICE_BUSY`. It is for you and your team: don't show it to shoppers. Log `err.correlationId`, and send it to Waysdrop support when you need help.
 
 An answer that is not JSON (a proxy's error page) or a redirect is a `WaysdropError` too, with its `statusCode` and no `code`. Redirects are never followed, so your key only goes to the address you set.
 
