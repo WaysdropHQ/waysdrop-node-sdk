@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.5.0 (API 3.1.0) - unreleased
+## 2.5.0 (API 3.1.0) - 2026-12-24
+
+2.3.0 and 2.4.0 were not published on their own; their changes are in 2.5.0.
 
 - **Courier API** as `CourierClient` in `@waysdrop/sdk/courier`, for courier companies with their own `wsc_` key. All 29 operations, each with the operation's own name; practice jobs with a test key.
     - Every write gets an `Idempotency-Key`, the same one on each retry. Lost connections, timeouts, `429`, `SERVICE_BUSY`, `INTERNAL_ERROR`, a proxy's `500`, `502`, `503` or `504`, and `IDEMPOTENCY_REQUEST_IN_PROGRESS` are sent again, after `Retry-After`.
