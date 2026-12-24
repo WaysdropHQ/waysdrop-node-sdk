@@ -258,6 +258,72 @@
       "rawBody": "{\"id\":\"evt_1\",\"type\":\"ping\"}",
       "toleranceSec": 300,
       "expected": "MALFORMED_HEADER"
+    },
+    {
+      "name": "trailing-newline-on-t",
+      "header": "t=1764064800\n,v1=2d8c9de56f2119e98f2d7a387ed72076c1ac7cc613657e59acbcd83540bc523f",
+      "secrets": [
+        "whsec_test_secret_1"
+      ],
+      "now": 1764064800,
+      "rawBody": "{\"id\":\"evt_1\",\"type\":\"ping\"}",
+      "toleranceSec": 300,
+      "expected": "MALFORMED_HEADER"
+    },
+    {
+      "name": "trailing-newline-on-v1",
+      "header": "t=1764064800,v1=2d8c9de56f2119e98f2d7a387ed72076c1ac7cc613657e59acbcd83540bc523f\n",
+      "secrets": [
+        "whsec_test_secret_1"
+      ],
+      "now": 1764064800,
+      "rawBody": "{\"id\":\"evt_1\",\"type\":\"ping\"}",
+      "toleranceSec": 300,
+      "expected": "MALFORMED_HEADER"
+    },
+    {
+      "name": "header-over-1024-characters",
+      "header": "t=1764064800,v1=2d8c9de56f2119e98f2d7a387ed72076c1ac7cc613657e59acbcd83540bc523f,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "secrets": [
+        "whsec_test_secret_1"
+      ],
+      "now": 1764064800,
+      "rawBody": "{\"id\":\"evt_1\",\"type\":\"ping\"}",
+      "toleranceSec": 300,
+      "expected": "MALFORMED_HEADER"
+    },
+    {
+      "name": "non-ascii-header-byte",
+      "header": "t=1764064800,v1=2d8c9de56f2119e98f2d7a387ed72076c1ac7cc613657e59acbcd83540bc523f,x=é",
+      "secrets": [
+        "whsec_test_secret_1"
+      ],
+      "now": 1764064800,
+      "rawBody": "{\"id\":\"evt_1\",\"type\":\"ping\"}",
+      "toleranceSec": 300,
+      "expected": "MALFORMED_HEADER"
+    },
+    {
+      "name": "header-over-1024-bytes",
+      "header": "t=1764064800,v1=2d8c9de56f2119e98f2d7a387ed72076c1ac7cc613657e59acbcd83540bc523f,x=éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "secrets": [
+        "whsec_test_secret_1"
+      ],
+      "now": 1764064800,
+      "rawBody": "{\"id\":\"evt_1\",\"type\":\"ping\"}",
+      "toleranceSec": 300,
+      "expected": "MALFORMED_HEADER"
+    },
+    {
+      "name": "bom-body-is-not-json",
+      "header": "t=1764064800,v1=adcaf02efbcadb9550a7faa83bc4ecebf275e64cff2544f8313883fbbade946c",
+      "secrets": [
+        "whsec_test_secret_1"
+      ],
+      "now": 1764064800,
+      "rawBody": "﻿{}",
+      "toleranceSec": 300,
+      "expected": "INVALID_JSON"
     }
   ]
 }

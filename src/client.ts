@@ -37,26 +37,26 @@ import type {
 } from "./multi-stop.js";
 import crypto from "node:crypto";
 import { StorefrontApi } from "./storefront.js";
-import { inferBaseUrl, validateApiKey, toWaysdropError } from "./errors.js";
+import {
+    BAD_IDEMPOTENCY_KEY,
+    checkPath,
+    isIdempotencyKey,
+    readAnswer,
+    retryAfterSeconds,
+} from "./request-rules.js";
+import {
+    inferBaseUrl,
+    WaysdropError,
+    validateApiKey,
+    toWaysdropError,
+    type WaysdropErrorBody,
+} from "./errors.js";
 
 type QueryParams = Record<string, string | number | undefined>;
 
-/** The server's `Idempotency-Key` rule. */
-const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{1,255}$/;
-const BAD_IDEMPOTENCY_KEY =
-    "idempotencyKey must be 1-255 characters of letters, digits and _ . : -";
-
-const isIdempotencyKey = (key: unknown): key is string =>
-    typeof key === "string" && IDEMPOTENCY_KEY.test(key);
-
-/** Seconds of a delta-seconds `Retry-After`, else undefined (HTTP dates are ignored). */
-function retryAfterSeconds(header: string | null): number | undefined {
-    if (!header || !/^\d{1,6}$/.test(header.trim())) return undefined;
-    return Number(header.trim());
-}
-
 export class WaysdropClient {
-    private readonly apiKey: string;
+    // `#`: neither `console.log(client)` nor JSON shows the key.
+    readonly #apiKey: string;
     private readonly baseUrl: string;
     private readonly timeout: number;
     private readonly displayCurrency?: string;
@@ -72,7 +72,7 @@ export class WaysdropClient {
 
     constructor(options: WaysdropClientOptions) {
         validateApiKey(options.apiKey);
-        this.apiKey = options.apiKey;
+        this.#apiKey = options.apiKey;
         this.baseUrl = (
             options.baseUrl ?? inferBaseUrl(options.apiKey)
         ).replace(/\/$/, "");
@@ -144,7 +144,7 @@ export class WaysdropClient {
     }
 
     cancelDeliveryRequest(deliveryId: string): Promise<CancelDeliveryResponse> {
-        return this.post(`/api/request/${deliveryId}/cancel`, {});
+        return this.post(`/api/request/${encodeURIComponent(deliveryId)}/cancel`, {});
     }
 
     /**
@@ -174,7 +174,7 @@ export class WaysdropClient {
     }
 
     async deletePackage(packageId: string): Promise<void> {
-        await this.request("DELETE", `/api/package/${packageId}`);
+        await this.request("DELETE", `/api/package/${encodeURIComponent(packageId)}`);
     }
 
     listPackages(currency?: string): Promise<DeliveryPackage[]> {
@@ -321,12 +321,13 @@ export class WaysdropClient {
         body?: unknown,
         extraHeaders: Readonly<Record<string, string>> = {},
     ): Promise<T> {
+        checkPath(path);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.timeout);
 
         const headers: Record<string, string> = {
             ...extraHeaders,
-            "api-key": this.apiKey,
+            "api-key": this.#apiKey,
             Accept: "application/json",
         };
         if (this.correlationId) {
@@ -342,25 +343,34 @@ export class WaysdropClient {
                 headers,
                 body: body !== undefined ? JSON.stringify(body) : undefined,
                 signal: controller.signal,
+                // Followed, a redirect would carry the key to another address.
+                redirect: "manual",
             });
 
             if (response.status === 204) {
                 return undefined as T;
             }
 
-            const text = await response.text();
-            const parsed = text ? JSON.parse(text) : {};
+            const answer = readAnswer(response, await response.text());
+            const wait = retryAfterSeconds(response.headers.get("Retry-After"));
+            if ("fault" in answer) {
+                throw new WaysdropError({
+                    statusCode: response.status,
+                    message: answer.fault,
+                    retryAfterSeconds: wait,
+                });
+            }
+            const parsed = answer.json;
 
             if (!response.ok) {
+                const body = parsed as Partial<WaysdropErrorBody>;
                 throw toWaysdropError({
-                    statusCode: parsed.statusCode ?? response.status,
-                    message: parsed.message ?? response.statusText,
-                    details: parsed.details,
-                    quota: parsed.quota,
-                    path: parsed.path,
-                    retryAfterSeconds: retryAfterSeconds(
-                        response.headers.get("Retry-After"),
-                    ),
+                    statusCode: body.statusCode ?? response.status,
+                    message: body.message ?? response.statusText,
+                    details: body.details,
+                    quota: body.quota,
+                    path: body.path,
+                    retryAfterSeconds: wait,
                 });
             }
 

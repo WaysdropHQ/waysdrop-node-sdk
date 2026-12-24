@@ -17,6 +17,10 @@
         "./oauth": {
             "types": "./dist/oauth.d.ts",
             "import": "./dist/oauth.js"
+        },
+        "./courier": {
+            "types": "./dist/courier.d.ts",
+            "import": "./dist/courier.js"
         }
     },
     "files": [
@@ -24,6 +28,7 @@
     ],
     "scripts": {
         "build": "tsc",
+        "contract": "node contract/generate.mjs",
         "test": "npm run build && tsc -p tests/types/tsconfig.json && node --test tests/*.test.mjs",
         "prepublishOnly": "npm run build && npm test"
     },

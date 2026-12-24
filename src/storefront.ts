@@ -10,6 +10,12 @@
  */
 import type { MoneyWire } from "./money.js";
 import type { DeliveryStatus } from "./types.js";
+import {
+    badSecret,
+    BAD_IDEMPOTENCY_KEY,
+    isIdempotencyKey,
+    isPlainSecret,
+} from "./request-rules.js";
 
 // ------------------------------------------------------------------ shared
 
@@ -940,7 +946,6 @@ export type StorefrontTransport = <T>(
     headers?: Readonly<Record<string, string>>,
 ) => Promise<T>;
 
-const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{1,255}$/;
 const SHOPPER_TOKEN_HEADER = "X-Shopper-Token";
 
 const seg = (value: string): string => encodeURIComponent(value);
@@ -979,11 +984,9 @@ function idempotencyHeader(
     options: IdempotentOptions | undefined,
 ): Record<string, string> | TypeError {
     const key = options?.idempotencyKey;
-    return typeof key === "string" && IDEMPOTENCY_KEY.test(key)
+    return isIdempotencyKey(key)
         ? { "Idempotency-Key": key }
-        : new TypeError(
-              "idempotencyKey must be 1-255 characters of letters, digits and _ . : -",
-          );
+        : new TypeError(BAD_IDEMPOTENCY_KEY);
 }
 
 function shopperHeader(
@@ -991,9 +994,12 @@ function shopperHeader(
     required: boolean,
 ): Record<string, string> | TypeError {
     if (token === undefined && !required) return {};
-    return typeof token === "string" && token.length > 0
+    if (typeof token !== "string" || token.length === 0) {
+        return new TypeError("shopperToken is required: sign the shopper in first");
+    }
+    return isPlainSecret(token)
         ? { [SHOPPER_TOKEN_HEADER]: token }
-        : new TypeError("shopperToken is required: sign the shopper in first");
+        : badSecret("shopperToken");
 }
 
 /** Merges header builders; the first TypeError wins. */
