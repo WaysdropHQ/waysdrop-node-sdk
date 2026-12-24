@@ -10,7 +10,12 @@
  */
 import type { MoneyWire } from "./money.js";
 import type { DeliveryStatus } from "./types.js";
-import { BAD_IDEMPOTENCY_KEY, isIdempotencyKey } from "./request-rules.js";
+import {
+    badSecret,
+    BAD_IDEMPOTENCY_KEY,
+    isIdempotencyKey,
+    isPlainSecret,
+} from "./request-rules.js";
 
 // ------------------------------------------------------------------ shared
 
@@ -989,9 +994,12 @@ function shopperHeader(
     required: boolean,
 ): Record<string, string> | TypeError {
     if (token === undefined && !required) return {};
-    return typeof token === "string" && token.length > 0
+    if (typeof token !== "string" || token.length === 0) {
+        return new TypeError("shopperToken is required: sign the shopper in first");
+    }
+    return isPlainSecret(token)
         ? { [SHOPPER_TOKEN_HEADER]: token }
-        : new TypeError("shopperToken is required: sign the shopper in first");
+        : badSecret("shopperToken");
 }
 
 /** Merges header builders; the first TypeError wins. */

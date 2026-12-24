@@ -8,6 +8,20 @@ export const BAD_IDEMPOTENCY_KEY =
 export const isIdempotencyKey = (key: unknown): key is string =>
     typeof key === "string" && IDEMPOTENCY_KEY.test(key);
 
+/**
+ * Whether a token or secret is plain visible ASCII, as all that Waysdrop
+ * issues are. Check before sending: `fetch` puts a header it can't send, such
+ * as one with a line break, in the text of its error.
+ */
+export const isPlainSecret = (value: unknown): value is string =>
+    typeof value === "string" && /^[\x21-\x7e]+$/.test(value);
+
+/** The error for one that is not. It never repeats the value. */
+export const badSecret = (name: string): TypeError =>
+    new TypeError(
+        `${name} is empty, or has a space, line break or other character that can't be in it. Copy it again.`,
+    );
+
 /** Seconds of a delta-seconds `Retry-After`, else undefined (HTTP dates are ignored). */
 export function retryAfterSeconds(header: string | null): number | undefined {
     if (!header || !/^\d{1,6}$/.test(header.trim())) return undefined;

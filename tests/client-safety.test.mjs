@@ -11,12 +11,13 @@ const SECRET = "wdos_do_not_show";
 const PAGE = "<html>PRIVATE PAGE</html>";
 
 const merchant = (baseUrl) => new WaysdropClient({ apiKey: KEY, baseUrl });
-const oauth = (issuer) =>
+const oauth = (issuer, options) =>
     new OAuthClient({
         clientId: "wdo_staging_" + "b".repeat(32),
         clientSecret: SECRET,
         redirectUri: "https://example.com/callback",
         issuer,
+        ...options,
     });
 
 /** Every way a key, secret or token leaves these clients. */
@@ -80,4 +81,77 @@ test("the key and the secret are sent, but never shown with the client", async (
         const text = inspect(thing, { depth: null, showHidden: true }) + JSON.stringify(thing) + JSON.stringify({ ...thing });
         assert.ok(!text.includes(KEY) && !text.includes(SECRET));
     }
+});
+
+/** The limit is the client's; the test's own limit fails it if a call has none. */
+for (const [name, call] of Object.entries({
+    getDiscovery: (url) => oauth(url, { timeout: 50 }).getDiscovery(),
+    fetchOpenIdConfiguration: (url) => fetchOpenIdConfiguration(url, fetch, 50),
+    exchangeCode: (url) => oauth(url, { timeout: 50 }).exchangeCode({ code: "c" }),
+    refreshToken: (url) => oauth(url, { timeout: 50 }).refreshToken("r"),
+    revokeToken: (url) => oauth(url, { timeout: 50 }).revokeToken("r"),
+    getUserInfo: (url) => oauth(url, { timeout: 50 }).getUserInfo("token"),
+})) {
+    test(`oauth ${name}: a silent server does not hold it up`, { timeout: 5_000 }, async (t) => {
+        const { baseUrl, requests } = await stubServer(t, () => "hang");
+        assert.equal((await failure(call(baseUrl))).name, "AbortError");
+        assert.equal(requests.length, 1);
+    });
+}
+
+const BAD = ["PRIVATE key", "PRIVATE\n", "PRIV\r\nATE", "PRIVATE\u0000", "PRIVATE\u00e9", "PRIVATE\u2028"];
+const refused = (err) => {
+    assert.ok(err instanceof TypeError, String(err));
+    assert.ok(!/PRIV|ATE|wsp_staging_a/.test(inspect(err, { depth: null, showHidden: true })), err.message);
+};
+
+test("a token that can't be in a header is refused before sending, and not repeated", async (t) => {
+    const { baseUrl, requests } = await stubServer(t, () => ok({}));
+    const { shoppers, orders } = merchant(baseUrl).storefront;
+    for (const bad of BAD) {
+        refused(await failure(oauth(baseUrl).getUserInfo(bad)));
+        refused(await failure(shoppers.me("store", { shopperToken: bad })));
+        refused(await failure(orders.quote("store", {}, { shopperToken: bad })));
+    }
+    refused(await failure(oauth(baseUrl).getUserInfo("")));
+    assert.equal(requests.length, 0);
+});
+
+test("so are a client secret and an API key, when the client is made", () => {
+    const thrown = (fn) => {
+        try {
+            fn();
+        } catch (err) {
+            return err;
+        }
+        return assert.fail("it was taken");
+    };
+    for (const bad of BAD) {
+        refused(thrown(() => oauth("https://example.com", { clientSecret: bad })));
+    }
+    for (const bad of [`${KEY}\n`, ` ${KEY}`, `${KEY} `, `${KEY.slice(0, -1)}\u00e9`]) {
+        const err = thrown(() => new WaysdropClient({ apiKey: bad }));
+        assert.match(err.message, /Invalid API key format/);
+        assert.ok(!inspect(err).includes("aaaa"));
+    }
+});
+
+test("everything Waysdrop issues is taken", async (t) => {
+    const { baseUrl, requests } = await stubServer(t, () => ok({}));
+    const hex = "0123456789abcdef".repeat(4);
+    // A JWT, and a shopper token: base64url parts with dots.
+    const token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiItXyJ9.AZaz09-_";
+    for (const kind of ["live", "staging", "pub_live", "pub_staging"]) {
+        await new WaysdropClient({ apiKey: `wsp_${kind}_${hex}`, baseUrl }).listFleetTypes();
+    }
+    await merchant(baseUrl).storefront.shoppers.me("store", { shopperToken: token });
+    await oauth(baseUrl, { clientSecret: `wdos_${hex}` }).getUserInfo(token);
+    // A public app has no secret.
+    for (const clientSecret of [undefined, ""]) {
+        await oauth(baseUrl, { clientSecret }).refreshToken(`wdor_${hex}`);
+    }
+    assert.equal(requests.length, 8);
+    assert.equal(requests[4].headers["x-shopper-token"], token);
+    assert.equal(requests[5].headers.authorization, `Bearer ${token}`);
+    assert.ok(!("client_secret" in requests[7].json));
 });

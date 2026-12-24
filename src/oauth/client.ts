@@ -9,7 +9,7 @@ import type {
 } from "./types.js";
 import { buildAuthorizeUrl } from "./authorize.js";
 import { fetchOpenIdConfiguration } from "./discovery.js";
-import { readAnswer } from "../request-rules.js";
+import { badSecret, isPlainSecret, readAnswer } from "../request-rules.js";
 import { OAuthError, inferOAuthIssuer, validateClientId } from "./errors.js";
 
 export class OAuthClient {
@@ -24,6 +24,10 @@ export class OAuthClient {
 
     constructor(options: OAuthClientOptions) {
         validateClientId(options.clientId);
+        // Empty or left out: a public app, which has no secret.
+        if (options.clientSecret && !isPlainSecret(options.clientSecret)) {
+            throw badSecret("clientSecret");
+        }
         this.clientId = options.clientId;
         this.#clientSecret = options.clientSecret;
         this.redirectUri = options.redirectUri;
@@ -39,6 +43,7 @@ export class OAuthClient {
         this.discoveryCache = await fetchOpenIdConfiguration(
             this.issuer,
             this.fetchFn,
+            this.timeout,
         );
         return this.discoveryCache;
     }
@@ -84,6 +89,7 @@ export class OAuthClient {
     }
 
     async getUserInfo(accessToken: string): Promise<UserInfo> {
+        if (!isPlainSecret(accessToken)) throw badSecret("accessToken");
         return this.request<UserInfo>("GET", "/oauth/userinfo", undefined, {
             Authorization: `Bearer ${accessToken}`,
         });
