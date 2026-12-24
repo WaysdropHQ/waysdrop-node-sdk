@@ -2,6 +2,13 @@
 
 ## 2.5.0 (API 3.1.0) - unreleased
 
+- **Courier API** as `CourierClient` in `@waysdrop/sdk/courier`, for courier companies with their own `wsc_` key. All 29 operations, each with the operation's own name; practice jobs with a test key.
+    - Every write gets an `Idempotency-Key`, the same one on each retry. Only lost connections, timeouts, `429` and `503` `SERVICE_BUSY` are sent again, after `Retry-After`.
+    - `CourierError` with `code`, `nextStep`, `statusCode`, `details`, `correlationId`, `retryAfterSeconds` and `idempotencyKey`, and `isCourierError(err, code?)`.
+    - Lists give one page when awaited, or every item with `for await`.
+    - `uploadProof` and `uploadVehiclePhoto` take bytes, a `Blob`, a stream or `{ path }`.
+    - `constructCourierEvent` checks a webhook and gives one of nine typed events.
+    - The types are made from the API contract (`npm run contract`), with its words as comments.
 - **Price offers in the Storefront API.** `storefront.priceOffers`: `bounds`, `make`, `list`, `get`, `accept`, `counter`, `decline`, `withdraw`. A signed-in shopper offers your store a lower price on a product whose `takesPriceOffers` is true. Every call takes the `shopperToken`; those that change something also take an `idempotencyKey` and need a phone sign-in. Your store answers in Waysdrop.
 - **Buy at the agreed price.** `priceOfferId` on the items of `orders.quote` and `orders.create`, when the offer's `canOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `priceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `priceOfferId`.
 - **Webhook `price_offer.updated`**, typed, with the object `price_offer`.

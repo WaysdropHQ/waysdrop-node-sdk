@@ -10,6 +10,7 @@
  */
 import type { MoneyWire } from "./money.js";
 import type { DeliveryStatus } from "./types.js";
+import { BAD_IDEMPOTENCY_KEY, isIdempotencyKey } from "./request-rules.js";
 
 // ------------------------------------------------------------------ shared
 
@@ -940,7 +941,6 @@ export type StorefrontTransport = <T>(
     headers?: Readonly<Record<string, string>>,
 ) => Promise<T>;
 
-const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{1,255}$/;
 const SHOPPER_TOKEN_HEADER = "X-Shopper-Token";
 
 const seg = (value: string): string => encodeURIComponent(value);
@@ -979,11 +979,9 @@ function idempotencyHeader(
     options: IdempotentOptions | undefined,
 ): Record<string, string> | TypeError {
     const key = options?.idempotencyKey;
-    return typeof key === "string" && IDEMPOTENCY_KEY.test(key)
+    return isIdempotencyKey(key)
         ? { "Idempotency-Key": key }
-        : new TypeError(
-              "idempotencyKey must be 1-255 characters of letters, digits and _ . : -",
-          );
+        : new TypeError(BAD_IDEMPOTENCY_KEY);
 }
 
 function shopperHeader(

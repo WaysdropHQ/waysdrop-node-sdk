@@ -4,6 +4,8 @@ Official Waysdrop SDK for Node.js and TypeScript.
 
 Covers the **Partner API** (`/api/*`), outbound webhook verification, and **OAuth** (Sign in with Waysdrop). OAuth ships as a [separate import](#oauth-sign-in-with-waysdrop) and does not change the Partner API client.
 
+Running a **courier company**? The [Courier API](#courier-api-run-a-courier-company) has its own client in `@waysdrop/sdk/courier`.
+
 ## Install
 
 ```bash
@@ -517,6 +519,179 @@ try {
 ## Types
 
 All response types are exported from `@waysdrop/sdk`: `AccountSummary`, `PricingResponse`, `DeliveryDetail`, `WebhookEvent`, etc. Request body shapes live in `ApiCreateDeliveryRequest`, `ApiCalculateRouteCost`, and related types.
+
+---
+
+## Courier API (run a courier company)
+
+For companies whose riders deliver on Waysdrop: get job requests, accept them, choose the rider, finish each stop. It has its own import, its own client and its own key. Nothing here uses the Partner API client.
+
+```typescript
+import { CourierClient } from "@waysdrop/sdk/courier";
+
+const courier = new CourierClient({ apiKey: process.env.WAYSDROP_COURIER_KEY });
+
+const { company, livemode } = await courier.getCourierAccount();
+```
+
+The company's owner makes the key on the courier website, under **API**. **The key decides everything:** `wsc_test_…` works with practice jobs, `wsc_live_…` with real ones. Going live means changing the key, nothing else. Keep it on your server: the client refuses to run in a web page.
+
+| Option       | Default                    | Meaning                                                                      |
+| ------------ | -------------------------- | ---------------------------------------------------------------------------- |
+| `apiKey`     | required                   | Your courier key                                                             |
+| `timeout`    | `30_000`                   | How long one try may take, in milliseconds                                   |
+| `maxRetries` | `2`                        | How often a call is sent again, when that is [safe](#retries-and-idempotency) |
+| `baseUrl`    | `https://api.waysdrop.com` | Another address, for example your own test server                            |
+| `fetch`      | Node's                     | Your own, for example for a proxy                                            |
+
+### One rule for every method
+
+A method has the name of the API's operation, and takes: **the ids in the path, then the body or the filters, then options.** So when a guide or an error says "use `getPickupCode`", that is the method. It returns the answer's `data`. Your editor shows what each method and field means.
+
+| Work             | Methods                                                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Your key         | `getCourierAccount`                                                                                                          |
+| Jobs             | `listJobRequests`, `acceptJob`, `declineJob`, `assignJob`, `listJobs`, `getJob`                                              |
+| Stops            | `startStop`, `arriveAtStop`, `getPickupCode`, `uploadProof`, `completeStop`, `failStop`                                      |
+| Riders           | `listRiders`, `inviteRider`, `getRider`, `updateRider`, `removeRider`, `sendRiderLocations`                                  |
+| Vehicles         | `listVehicleTypes`, `uploadVehiclePhoto`, `addVehicle`, `listVehicles`, `getVehicle`, `updateVehicle`, `removeVehicle`       |
+| Practice         | `createPracticeJob`, `playPracticeEvent`, `listPracticeEvents`                                                               |
+
+Options, on every call: `timeout`, `signal` (an `AbortSignal`) and `correlationId` (your own id for the call). Writes also take `idempotencyKey`.
+
+### Run a practice job
+
+With a test key you can do the whole flow alone. Nobody is rung and no money moves.
+
+```typescript
+const { jobId } = await courier.createPracticeJob({ scenario: "simple" });
+
+// The request, with the riders who can take it.
+const request = await courier.getJob(jobId);
+if (request.object !== "job_request") throw new Error("Already accepted");
+const { riderId } = request.offers[0]!;
+
+await courier.acceptJob(jobId, { riderId });
+
+// Now it is a job, with addresses, and `nextStopId` to work on.
+const job = await courier.getJob(jobId);
+if (job.object === "job" && job.nextStopId && job.practice) {
+    await courier.arriveAtStop(job.nextStopId, { riderId, location: job.practice.standHere });
+}
+```
+
+[`examples/courier/practice-job.mjs`](examples/courier/practice-job.mjs) goes on to the end: the pickup code, every drop-off, and the events your system would get.
+
+### Lists
+
+A list can be read in two ways:
+
+```typescript
+// Every item. The next page is fetched when you get there.
+for await (const job of courier.listJobs({ state: "PAST" })) {
+    console.log(job.id, job.status);
+}
+
+// One page.
+const { items, page } = await courier.listJobs({ limit: 50 });
+const next = page.nextCursor; // null on the last page
+```
+
+### Photos
+
+`file` can be bytes (`Buffer`), a `Blob`, a stream, or `{ path }`. JPG, PNG, WebP or AVIF, up to 9 MB.
+
+```typescript
+const proof = await courier.uploadProof({ riderId, stopId, kind: "PHOTO", file: { path: "handover.jpg" } });
+await courier.completeStop(stopId, { riderId, location, code, proofIds: [proof.id] });
+```
+
+A plain text is refused on purpose: a path that comes from someone else could read any file on your server.
+
+### Retries and idempotency
+
+Every write is sent with an `Idempotency-Key`, so Waysdrop never does it twice. The client makes one for each call and uses the same one when it tries again.
+
+| What happened                             | Sent again?                                                                          |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| No connection, or no answer in time       | Yes                                                                                  |
+| `429`, or `503` `SERVICE_BUSY`            | Yes, after `Retry-After`. If that is over a minute, you get the error at once         |
+| Anything else                             | No. That includes `503` `CODE_UNAVAILABLE`: the receiver has a new code, so ask for it |
+
+The wait is `Retry-After` (or half a second), doubled each time, plus a random part of a second.
+
+To be able to repeat an action after your program restarts, make the key yourself and save it first:
+
+```typescript
+const idempotencyKey = crypto.randomUUID(); // save it with the action, then:
+await courier.acceptJob(jobId, { riderId }, { idempotencyKey });
+```
+
+A failed write has the key it used in `err.idempotencyKey`. After `REQUEST_TIMED_OUT`, `CONNECTION_FAILED`, `INTERNAL_ERROR` or `IDEMPOTENCY_REQUEST_IN_PROGRESS`, send the same call with that key.
+
+`sendRiderLocations` has no key: sending a position twice does no harm. Send `capturedAt`, so a late one is not taken for a new one.
+
+### When a call fails
+
+Every failure is a `CourierError`. Switch on `code`, never on `message`:
+
+```typescript
+import { isCourierError } from "@waysdrop/sdk/courier";
+
+try {
+    await courier.completeStop(stopId, { riderId, location, code });
+} catch (err) {
+    if (isCourierError(err, "CODE_INVALID")) {
+        askAgain(err.details.attemptsLeft);
+    } else if (isCourierError(err)) {
+        console.error(err.code, err.nextStep, err.correlationId);
+    } else {
+        throw err;
+    }
+}
+```
+
+| Field               | Meaning                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `code`              | The stable name. `COURIER_ERROR_STATUS` lists them all, with what each means                   |
+| `message`           | What went wrong, for people                                                                    |
+| `nextStep`          | What to do now                                                                                 |
+| `statusCode`        | The HTTP status. `null` when there was no answer                                               |
+| `details`           | More for your code, such as `errors` (each wrong field), `attemptsLeft` or `reason`            |
+| `correlationId`     | The id of this call. Log it, and send it to support                                            |
+| `retryAfterSeconds` | How long to wait, when Waysdrop said so                                                        |
+| `idempotencyKey`    | The key of this write, to send the same action again                                           |
+| `operation`         | The method you called                                                                          |
+
+Three codes come from the SDK itself: `CONNECTION_FAILED`, `REQUEST_TIMED_OUT` and `UNEXPECTED_RESPONSE` (something else answered, such as a proxy). A mistake in the call, such as an empty id, is a `TypeError`, and nothing is sent. An error never contains your key.
+
+**New values can appear.** A newer API can send a state, code or event this version does not know. You get it as it is, so always have a `default`.
+
+### Webhooks
+
+```typescript
+import { constructCourierEvent, isWebhookSignatureError } from "@waysdrop/sdk/courier";
+import express from "express";
+
+const app = express();
+
+app.post("/webhooks/waysdrop", express.raw({ type: "application/json" }), async (req, res) => {
+    let event;
+    try {
+        event = constructCourierEvent(req.body, req.headers["waysdrop-signature"], [
+            process.env.WAYSDROP_WEBHOOK_SECRET,
+            process.env.WAYSDROP_WEBHOOK_SECRET_PREVIOUS, // only while you replace the secret
+        ]);
+    } catch (err) {
+        if (isWebhookSignatureError(err)) return res.sendStatus(400);
+        throw err;
+    }
+    await saveOnce(event.id, event); // your own queue or database; the same event can come twice
+    res.sendStatus(200); // within 10 seconds, then do the work
+});
+```
+
+`event` is one of nine types (`COURIER_EVENT_TYPES`). Switch on `event.type`, and `event.data.object` has that event's fields. Events carry ids and states, never customer details: read the job with `getJob` and work with that. Always pass the raw bytes, not parsed JSON. A message more than 5 minutes old is refused.
 
 ---
 
