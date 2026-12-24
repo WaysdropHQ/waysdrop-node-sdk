@@ -393,7 +393,7 @@ let cursor: string | undefined;
 do {
     // Same `updatedSince` on every page.
     const { items, page } = await sf.orders.list(storeId, { updatedSince, limit: 50, cursor });
-    for (const order of items) await saveOrder(order); // an order can come twice: save by `order.id`
+    for (const order of items) await saveOrder(order); // an order can come twice: save by `order.orderId`
     cursor = page.nextCursor ?? undefined;
 } while (cursor);
 ```
@@ -495,7 +495,7 @@ app.post(
 
 Storefront events carry fully typed objects; every other type types `data.object.object` and `id` and leaves the remaining fields as `unknown` (see `schemas/webhooks/v2/<type>.v1.json`). Money is `{ amountMinor: string, currency }`: parse it with `parseMinorUnits`.
 
-On `order.*` and `payment.*`, `total` and the other amounts are in US dollars. What the shopper pays is in `charge`, in their currency. An `order.*` object also has `checkoutId` and `paymentReference`. `client.storefront.orders.get` gives you the whole order, typed.
+On `order.*` and `payment.*`, the amounts (`total` of an order, `amount` of a payment) are in US dollars. What the shopper paid is in `charge`, in their currency; on a refund it is what they got back. It can be null on an old order. An `order.*` object also has `checkoutId` and `paymentReference`. `client.storefront.orders.get` gives you the whole order, typed.
 
 ### Legacy webhooks
 
