@@ -2,10 +2,58 @@ export type WaysdropErrorBody = {
     statusCode: number;
     message: string | Record<string, unknown>;
     path?: string;
+    /** The id of this call, from the body or the `X-Correlation-Id` header. */
+    correlationId?: string;
     details?: Record<string, unknown>;
     quota?: Record<string, unknown>;
     /** Seconds from the `Retry-After` header (429, 409 IDEMPOTENCY_REQUEST_IN_PROGRESS). */
     retryAfterSeconds?: number;
+};
+
+/**
+ * `details.code` values any `/api/*` call can return, with their HTTP status:
+ * the request can't be read, the key is refused, a limit is reached, or
+ * Waysdrop is busy. `err.nextStep` says what to do about a refused key, a
+ * limit, `MAINTENANCE` and `SERVICE_BUSY`.
+ */
+export const COMMON_ERROR_STATUS = {
+    /** A field is wrong: see `err.errors`. */
+    VALIDATION_FAILED: 400,
+    API_KEY_MISSING: 401,
+    API_KEY_WRONG_HEADER: 401,
+    API_KEY_MALFORMED: 401,
+    API_KEY_WRONG_TYPE: 401,
+    API_KEY_INVALID: 401,
+    API_KEY_WRONG_ENVIRONMENT: 401,
+    API_KEY_IP_NOT_ALLOWED: 401,
+    API_BILLING_UNPAID: 402,
+    API_KEY_INACTIVE: 403,
+    API_KEY_EXPIRED: 403,
+    API_KEY_ORIGIN_NOT_ALLOWED: 403,
+    /** 401 on a route that takes no public key at all. */
+    API_KEY_PUBLIC_NOT_ALLOWED: 403,
+    API_KEY_ROUTE_NOT_ALLOWED: 403,
+    SECRET_KEY_IN_BROWSER: 403,
+    /** JSON over 5 MB. Sending it again does not help. */
+    PAYLOAD_TOO_LARGE: 413,
+    /** A character set or encoding we don't take. Sending it again does not help. */
+    UNSUPPORTED_MEDIA_TYPE: 415,
+    QUOTA_EXCEEDED: 429,
+    RATE_LIMITED: 429,
+    /** Maintenance, or read-only for calls that change something. Nothing was done: send it again after `err.retryAfterSeconds`. */
+    MAINTENANCE: 503,
+    /** The problem is on our side. Keep the key and the shopper token, and try again. */
+    SERVICE_BUSY: 503,
+} as const;
+
+export type CommonErrorCode = keyof typeof COMMON_ERROR_STATUS;
+
+/** One problem of a `VALIDATION_FAILED`. */
+export type WaysdropFieldError = {
+    /** The path from the top of the body, query or URL: `items.0.quantity`. */
+    field: string;
+    /** What the field must be, in English. */
+    message: string;
 };
 
 /**
@@ -54,7 +102,9 @@ export type MultiStopErrorCode = keyof typeof MULTI_STOP_ERROR_STATUS;
  * `details.code` values the Storefront routes (`client.storefront`, API
  * 3.1.0) return, with their HTTP status. Codes shared with multi-stop
  * (idempotency, `ADDRESS_PIN_MISMATCH`, `POD_UNAVAILABLE`, ...) are in both
- * maps with the same status. Row results of a stock push or a product sync
+ * maps with the same status, except `PRICING_UNAVAILABLE`: 422 on deliveries,
+ * 503 here. A code with a second status says so. The codes any call can return are in
+ * `COMMON_ERROR_STATUS`. Row results of a stock push or a product sync
  * are not errors: read each row's `status`.
  */
 export const STOREFRONT_ERROR_STATUS = {
@@ -62,10 +112,22 @@ export const STOREFRONT_ERROR_STATUS = {
     IDEMPOTENCY_KEY_INVALID: 400,
     IDEMPOTENCY_KEY_REQUIRED: 400,
     INVALID_CURSOR: 400,
+    /** Choose another date or slot. 409 on an order whose slot ends before the store opens. */
+    INVALID_DELIVERY_SLOT: 400,
+    /** The variant or the add-ons are not right for the product. */
+    INVALID_OPTIONS: 400,
     LOGIN_CODE_INVALID: 400,
+    /** Take the code (`details.promoCode`) out. 409 when it stopped working while the order was placed. */
+    PROMO_INVALID: 400,
     STOPS_INVALID_INPUT: 400,
     SHOPPER_TOKEN_INVALID: 401,
     INSUFFICIENT_FUNDS: 402,
+    /** The next five: Waysdrop refuses this account a sign-in on your site. Don't send another code. */
+    ACCOUNT_BANNED: 403,
+    /** `details.restorableUntil` when the account can still be brought back. */
+    ACCOUNT_CLOSED: 403,
+    ACCOUNT_UNAVAILABLE: 403,
+    IDENTITY_BLOCKED: 403,
     PASSWORD_LOGIN_REQUIRED: 403,
     PHONE_REQUIRED: 403,
     STORE_NOT_TRADING: 403,
@@ -75,35 +137,74 @@ export const STOREFRONT_ERROR_STATUS = {
     PRODUCT_NOT_FOUND: 404,
     QUOTE_NOT_FOUND: 404,
     STORE_NOT_FOUND: 404,
+    /** A flash deal in the bag has ended, is over the shopper's limit, or has sold out: quote again. */
+    FLASH_ENDED: 409,
+    FLASH_LIMIT_REACHED: 409,
+    FLASH_SOLD_OUT: 409,
     IDEMPOTENCY_KEY_REUSED: 409,
     IDEMPOTENCY_REQUEST_IN_PROGRESS: 409,
     IDEMPOTENCY_RESPONSE_UNAVAILABLE: 409,
+    /** `details.stores` names the short lines and what is left. */
     INSUFFICIENT_STOCK: 409,
+    /** The shopper owns or works for this store. */
+    OWN_STORE_PURCHASE: 409,
     PRICE_OFFER_CHANGED: 409,
     PRICE_OFFER_IN_USE: 409,
     PRICE_OFFER_UNAVAILABLE: 409,
+    /** An item or variant is not on sale, or has no price, now: quote again without it. */
+    PRODUCT_UNAVAILABLE: 409,
+    /** Two of the codes can't be used together. */
+    PROMO_CONFLICT: 409,
     RETURN_FEE_DUE: 409,
     RETURN_IN_APP: 409,
     RETURN_NOT_ELIGIBLE: 409,
     RETURN_TERMS_CHANGED: 409,
+    /** The seller takes no orders now: quote again. */
+    STORE_UNAVAILABLE: 409,
     TOTAL_CHANGED: 409,
+    /** A failed order retried after more than 2 hours: quote again and use a new `idempotencyKey`. */
+    CHECKOUT_SESSION_EXPIRED: 410,
     QUOTE_EXPIRED: 410,
+    /** We could not find the address in an area we serve: check it, or use another one. */
+    ADDRESS_NOT_FOUND: 422,
+    /** We don't serve the country of the address, or the shopper's own when there is none. Trying again doesn't help. */
+    ADDRESS_OUT_OF_SERVICE_AREA: 422,
     ADDRESS_PIN_MISMATCH: 422,
     ADDRESS_REQUIRED: 422,
+    /** The items are sold by more than 10 branches: split them into separate orders. */
+    CHECKOUT_STORE_LIMIT: 422,
     CURRENCY_UNAVAILABLE: 422,
     DELIVERY_OPTIONS_INVALID: 422,
+    /** We can't deliver this bag to this address. */
+    DELIVERY_UNAVAILABLE: 422,
     ITEM_REQUIRED: 422,
+    /** Return quote: an item is too heavy to be sent back with us. */
+    PACKAGE_TOO_HEAVY_FOR_TYPE: 422,
     PAYMENT_UNAVAILABLE: 422,
+    /** Sign-in: we don't text numbers of this country. Let the shopper sign in with an email. */
+    PHONE_COUNTRY_UNAVAILABLE: 422,
     PICKUP_BRANCH_MISMATCH: 422,
+    /** This store's orders can't be collected: use DELIVERY. */
+    PICKUP_UNAVAILABLE: 422,
+    /** 409 when it was switched off since the quote. */
     POD_UNAVAILABLE: 422,
     /** 409 when the offer has ended or its reply time is over; 400 for a malformed amount, reason or note. */
     PRICE_OFFER_REFUSED: 422,
     RETURN_URL_NOT_ALLOWED: 422,
+    /** Return quote: no road joins the shopper and the store. */
+    ROUTE_UNREACHABLE: 422,
+    /** The address is farther than the store delivers. */
+    STORE_OUT_OF_RANGE: 422,
     LOGIN_RATE_LIMITED: 429,
+    /** `details.limit` says which limit. Always has a wait, except `TOO_MANY_LIVE`: an open offer must be answered or withdrawn first. */
     PRICE_OFFER_LIMIT: 429,
     PROMO_RATE_LIMITED: 429,
     QUOTE_RATE_LIMITED: 429,
+    /** The address could not be looked up: try again. */
+    MAPS_UPSTREAM_UNAVAILABLE: 503,
     PAYMENT_START_FAILED: 503,
+    /** No price or exchange rate right now: try again in a moment. 422 on deliveries and return quotes: the route can't be priced. */
+    PRICING_UNAVAILABLE: 503,
 } as const;
 
 export type StorefrontErrorCode = keyof typeof STOREFRONT_ERROR_STATUS;
@@ -114,11 +215,18 @@ export type PackageErrorCode =
     | "PACKAGE_WEIGHT_INVALID"
     | "PACKAGE_TOO_HEAVY";
 
+/** Codes only `createDeliveryRequest` returns, both 422. */
+export type DeliveryRequestErrorCode =
+    | "PAYMENT_METHOD_NOT_SUPPORTED"
+    | "DELIVERY_TYPE_NOT_SUPPORTED";
+
 /** A documented code, or any code the API adds later. */
 export type WaysdropErrorCode =
+    | CommonErrorCode
     | MultiStopErrorCode
     | StorefrontErrorCode
     | PackageErrorCode
+    | DeliveryRequestErrorCode
     | (string & {});
 
 /** `details.reason` of `RECIPIENT_PHONE_REQUIRED`. */
@@ -131,6 +239,18 @@ const PUBLIC_KEY_REGEX = /^wsp_pub_(live|staging)_[a-f0-9]{64}$/;
 
 const stringOf = (v: unknown): string | undefined =>
     typeof v === "string" ? v : undefined;
+
+/** `details.errors`, without anything that is not a field and a message. O(n). */
+function fieldErrorsOf(value: unknown): WaysdropFieldError[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((entry: unknown) => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const { field, message } = entry as Record<string, unknown>;
+        return typeof field === "string" && typeof message === "string"
+            ? [{ field, message }]
+            : [];
+    });
+}
 
 export class WaysdropError extends Error {
     readonly statusCode: number;
@@ -146,6 +266,16 @@ export class WaysdropError extends Error {
     readonly field?: string;
     /** `details.reason`: a finer machine reason (e.g. `DROP_CODE_UNREACHABLE`, `COURIERS_DIFFER`). */
     readonly reason?: string;
+    /**
+     * `details.errors`: what is wrong with a `VALIDATION_FAILED` request, one
+     * entry per problem. Empty on any other error, and when no single field
+     * is to blame (a body that is not JSON): `message` says what is.
+     */
+    readonly errors: readonly WaysdropFieldError[];
+    /** `details.nextStep`: what to do now, for you and your team, not for a shopper. */
+    readonly nextStep?: string;
+    /** The id of this call. Log it, and send it to Waysdrop support. */
+    readonly correlationId?: string;
     /** From `Retry-After`, when the API sent it. */
     readonly retryAfterSeconds?: number;
 
@@ -163,6 +293,9 @@ export class WaysdropError extends Error {
         this.code = stringOf(body.details?.code);
         this.field = stringOf(body.details?.field);
         this.reason = stringOf(body.details?.reason);
+        this.errors = fieldErrorsOf(body.details?.errors);
+        this.nextStep = stringOf(body.details?.nextStep);
+        this.correlationId = stringOf(body.correlationId);
         this.retryAfterSeconds = body.retryAfterSeconds;
     }
 }

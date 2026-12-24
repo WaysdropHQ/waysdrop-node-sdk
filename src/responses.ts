@@ -3,10 +3,12 @@ import type {
     DeliveryStatus,
     PackageWeightUnit,
 } from "./types.js";
+import type { MoneyWire } from "./money.js";
 import type {
     DeliveryEngine,
     V2DeliveryFields,
     LegacyDeliveryFields,
+    WalletDebit,
 } from "./multi-stop.js";
 
 /**
@@ -267,7 +269,34 @@ export type HostedCheckoutFields = {
     checkout_url?: string;
 };
 
+/** What was taken from one wallet. */
+export type DeliveryRequestDebit = Pick<WalletDebit, "amount" | "covers">;
+
+/**
+ * Your part of the payment of a `createDeliveryRequest`. A retry with the same
+ * `idempotencyKey` can leave out every field but `status`.
+ */
+export type DeliveryRequestPayment = {
+    /** `PAID` also when you owe nothing (`RECIPIENT`). `PENDING`: the CHECKOUT is not paid yet. */
+    status: "PAID" | "PENDING";
+    /** How the delivery was paid. A retry leaves it out when you owed nothing. */
+    method?: "WALLET" | "CHECKOUT";
+    walletChannel?: "MERCHANT";
+    /** As in the `payment.*` webhooks. */
+    reference?: string;
+    /** Your part of the delivery fee; 0 when the recipient pays it all. */
+    due?: MoneyWire;
+    debits?: DeliveryRequestDebit[];
+    /** With `payPackageValue`: the package value taken with the fee. */
+    packageValue?: { amount: MoneyWire; debits: DeliveryRequestDebit[] };
+};
+
 export type CreateDeliveryResponse = P2pDeliverySummary & {
+    /** The next three are absent when `externalReference` matched an older delivery. */
+    engine?: "V2";
+    payment?: DeliveryRequestPayment;
+    /** `total`: the whole delivery fee, whoever pays it. */
+    quote?: { total: MoneyWire | null };
     delivery?: DeliverySummary;
     deliveryFee?: DeliveryFeeBlock;
     paymentMethodType?: "WALLET" | "CHECKOUT";

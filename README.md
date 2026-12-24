@@ -317,9 +317,11 @@ const payment = await client.getPaymentByExternalReference("order-123");
 | `shoppers.sendCode(storeId, body)`                                | `POST .../shoppers/login-code`                        | `StorefrontLoginCodeSent`     |
 | `shoppers.verify(storeId, body)`                                  | `POST .../shoppers/verify`                            | `StorefrontShopperSession`    |
 | `shoppers.me(storeId, { shopperToken, limit?, cursor? })`         | `GET .../shoppers/me`                                 | `StorefrontShopper`           |
+| `shoppers.signOut(storeId, { shopperToken })`                     | `POST .../shoppers/sign-out`                          | `{ signedOut: true }`         |
 | `orders.quote(storeId, body, { shopperToken? })`                  | `POST .../quote`                                      | `StorefrontBagQuote`          |
 | `orders.create(storeId, body, { shopperToken, idempotencyKey })`  | `POST .../orders`                                     | `StorefrontOrderPlaced`       |
 | `orders.get(storeId, orderId, { shopperToken? })`                 | `GET .../orders/{orderId}`                            | `StorefrontOrder`             |
+| `orders.list(storeId, { updatedSince?, limit?, cursor? }?)`       | `GET .../orders`                                      | `StorefrontPage<StorefrontOrderListItem>` |
 | `priceOffers.bounds(storeId, item, { shopperToken })`             | `GET .../price-offers/bounds`                         | `StorefrontPriceOfferBounds`  |
 | `priceOffers.make(storeId, body, { shopperToken, idempotencyKey })` | `POST .../price-offers`                             | `StorefrontPriceOffer`        |
 | `priceOffers.list(storeId, { shopperToken, limit?, cursor? })`    | `GET .../price-offers`                                | `StorefrontPage<StorefrontPriceOffer>` |
@@ -331,7 +333,7 @@ const payment = await client.getPaymentByExternalReference("order-123");
 
 A missing shopper token or a malformed `idempotencyKey` rejects with `TypeError` before any request.
 
-A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` on every call except `catalogue.listStores` (`isWaysdropError(err, "STORE_NOT_TRADING")`).
+A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` (`isWaysdropError(err, "STORE_NOT_TRADING")`). These calls still work: `catalogue.listStores`, `shoppers.me`, `shoppers.signOut`, `orders.get`, `orders.list`, `returns`, and reading price offers.
 
 ```typescript
 import { randomUUID } from "node:crypto";
@@ -369,6 +371,47 @@ try {
     if (isWaysdropError(err, "TOTAL_CHANGED")) {
         // quote again and show the new total
     }
+}
+```
+
+**Sign-in.** A `shopperToken` ends 30 minutes after its last use (`expiresAt`), and at the latest 2 hours after sign-in (`sessionEndsAt`). It never changes. Staging sends no code: it is always `000000`. When the shopper signs out of your site, end the token:
+
+```typescript
+try {
+    await sf.shoppers.signOut(storeId, { shopperToken });
+} catch (err) {
+    // SHOPPER_TOKEN_INVALID: it had ended already. Anything else: it may still work, so send it again.
+    if (!isWaysdropError(err, "SHOPPER_TOKEN_INVALID")) throw err;
+}
+```
+
+**Orders you missed.** Webhooks tell you when an order changes. If your server was down, ask for what changed since your last good read:
+
+```typescript
+const updatedSince = new Date(lastReadAt.getTime() - 60_000); // a minute back, so nothing is missed
+let cursor: string | undefined;
+do {
+    // Same `updatedSince` on every page.
+    const { items, page } = await sf.orders.list(storeId, { updatedSince, limit: 50, cursor });
+    for (const order of items) await saveOrder(order); // an order can come twice: save by `order.orderId`
+    cursor = page.nextCursor ?? undefined;
+} while (cursor);
+```
+
+It lists the orders of the store and its branches placed with any of your account's API keys, newest first, without anything about the shopper.
+
+**Match the payment.** `orders.create` gives a `checkoutId` and a `paymentReference`. Save them: the shopper comes back to your `returnUrl` with `?ref=<paymentReference>`, and orders carry both.
+
+**Sell from a branch.** A product's own ids sell from the main store. To sell from a branch, quote and order with the ids of its stock row:
+
+```typescript
+const { items: rows } = await sf.stock.list(storeId, branchId);
+const row = rows.find((r) => r.sku === "BX-M-BLK" && r.stockState !== "SOLD_OUT");
+if (row) {
+    const item = row.branchVariantId
+        ? { variantId: row.branchVariantId, quantity: 1 }
+        : { productId: row.branchProductId, quantity: 1 };
+    const fromBranch = await sf.orders.quote(storeId, { items: [item] });
 }
 ```
 
@@ -452,6 +495,8 @@ app.post(
 
 Storefront events carry fully typed objects; every other type types `data.object.object` and `id` and leaves the remaining fields as `unknown` (see `schemas/webhooks/v2/<type>.v1.json`). Money is `{ amountMinor: string, currency }`: parse it with `parseMinorUnits`.
 
+On `order.*` and `payment.*`, the amounts (`total` of an order, `amount` of a payment) are in US dollars. What the shopper paid is in `charge`, in their currency; on a refund it is what they got back. It can be null on an old order. An `order.*` object also has `checkoutId` and `paymentReference`. `client.storefront.orders.get` gives you the whole order, typed.
+
 ### Legacy webhooks
 
 | Function                                            | Description                                    |
@@ -507,12 +552,27 @@ try {
     } else if (isWaysdropError(err, "IDEMPOTENCY_REQUEST_IN_PROGRESS")) {
         // Retry the same call, with the same key, after err.retryAfterSeconds.
     } else if (err instanceof WaysdropError) {
-        console.error(err.statusCode, err.code, err.field, err.reason, err.message);
+        for (const { field, message } of err.errors) console.error(field, message);
+        console.error(err.statusCode, err.code, err.message, err.nextStep, err.correlationId);
     }
 }
 ```
 
 `err.code` is `details.code` (`MULTI_STOP_ERROR_STATUS` lists the multi-stop codes with their status), `err.field` and `err.reason` are `details.field` and `details.reason`, and `err.retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `err.statusCode`.
+
+`COMMON_ERROR_STATUS` has the codes any `/api/*` call can return, and `STOREFRONT_ERROR_STATUS` those of the Storefront API. `PRICING_UNAVAILABLE` is 422 on a delivery or a return quote (sending it again does not help) and 503 on the Storefront (try again in a moment).
+
+| Status | `err.code` | What to do |
+| ------ | ---------- | ---------- |
+| 400 | `VALIDATION_FAILED` | Fix the fields in `err.errors` (`{ field, message }`). It is empty when no single field is wrong, such as a body that is not JSON: read `err.message`. |
+| 401, 403 | `API_KEY_...`, `SECRET_KEY_IN_BROWSER` | The key is missing, wrong, expired, switched off or not allowed here. `err.nextStep` says what to do. |
+| 402 | `API_BILLING_UNPAID` | Top up your merchant wallet. |
+| 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | Change the request. Sending it again does not help. |
+| 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED`, and the Storefront's limits | Wait `err.retryAfterSeconds`. Only a `PRICE_OFFER_LIMIT` with `err.details.limit` `TOO_MANY_LIVE` has none: an open offer must be answered or withdrawn first. |
+| 503 | `MAINTENANCE` | Nothing was done. Send it again after `err.retryAfterSeconds`, with the same `idempotencyKey`. |
+| 503 | `SERVICE_BUSY` | The problem is on our side. Keep the key and the shopper token, and try again after `err.retryAfterSeconds`, with the same `idempotencyKey`. |
+
+`err.nextStep` is always there on a refused key, a 429, `MAINTENANCE` and `SERVICE_BUSY`. It is for you and your team: don't show it to shoppers. Log `err.correlationId`, and send it to Waysdrop support when you need help.
 
 An answer that is not JSON (a proxy's error page) or a redirect is a `WaysdropError` too, with its `statusCode` and no `code`. Redirects are never followed, so your key only goes to the address you set.
 

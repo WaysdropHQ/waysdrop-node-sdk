@@ -353,10 +353,12 @@ export class WaysdropClient {
 
             const answer = readAnswer(response, await response.text());
             const wait = retryAfterSeconds(response.headers.get("Retry-After"));
+            const callId = response.headers.get("X-Correlation-Id") ?? undefined;
             if ("fault" in answer) {
                 throw new WaysdropError({
                     statusCode: response.status,
                     message: answer.fault,
+                    correlationId: callId,
                     retryAfterSeconds: wait,
                 });
             }
@@ -370,6 +372,7 @@ export class WaysdropClient {
                     details: body.details,
                     quota: body.quota,
                     path: body.path,
+                    correlationId: body.correlationId ?? callId,
                     retryAfterSeconds: wait,
                 });
             }

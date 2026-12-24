@@ -11,6 +11,7 @@ import {
     STOREFRONT_WEBHOOK_EVENT_TYPES,
     isStorefrontWebhookEvent,
 } from "../dist/storefront.js";
+import { apiError as errorReply, ok, stubServer } from "./support/stub-server.mjs";
 
 const API_KEY = "wsp_staging_" + "a".repeat(64);
 const BASE = "https://staging-api.waysdrop.com";
@@ -380,10 +381,15 @@ test("errors: details.code, extras and Retry-After come through", async () => {
 test("STOREFRONT_ERROR_STATUS agrees with MULTI_STOP_ERROR_STATUS on shared codes", () => {
     for (const [code, status] of Object.entries(STOREFRONT_ERROR_STATUS)) {
         assert.ok(Number.isInteger(status) && status >= 400 && status < 600, code);
-        if (code in MULTI_STOP_ERROR_STATUS) {
+        if (code in MULTI_STOP_ERROR_STATUS && code !== "PRICING_UNAVAILABLE") {
             assert.equal(MULTI_STOP_ERROR_STATUS[code], status, code);
         }
     }
+    // A route we can't price is final; a storefront price that is missing right now is not.
+    assert.equal(MULTI_STOP_ERROR_STATUS.PRICING_UNAVAILABLE, 422);
+    assert.equal(STOREFRONT_ERROR_STATUS.PRICING_UNAVAILABLE, 503);
+    assert.equal(STOREFRONT_ERROR_STATUS.ADDRESS_OUT_OF_SERVICE_AREA, 422);
+    assert.equal(STOREFRONT_ERROR_STATUS.ACCOUNT_CLOSED, 403);
     assert.equal(STOREFRONT_ERROR_STATUS.SHOPPER_TOKEN_INVALID, 401);
     assert.equal(STOREFRONT_ERROR_STATUS.STORE_NOT_TRADING, 403);
     assert.equal(STOREFRONT_ERROR_STATUS.PAYMENT_START_FAILED, 503);
@@ -416,4 +422,109 @@ test("isStorefrontWebhookEvent narrows by type", () => {
     assert.equal(isStorefrontWebhookEvent({ ...evt, type: "order.created" }), false);
     assert.equal(isStorefrontWebhookEvent(null), false);
     assert.equal(isStorefrontWebhookEvent("store.updated"), false);
+});
+
+const storefrontAt = (baseUrl) =>
+    new WaysdropClient({ apiKey: API_KEY, baseUrl, displayCurrency: "USD" }).storefront;
+
+test("orders.list asks for a page of the store's orders, without a shopper", async (t) => {
+    const order = {
+        id: ORDER,
+        number: "WD-1001",
+        checkoutId: "0193b2f4-0000-7000-8000-00000000c001",
+        paymentReference: "ref_1",
+        updatedAt: "2026-12-24T10:00:00.000Z",
+    };
+    const { baseUrl, requests } = await stubServer(t, () =>
+        ok({ items: [order], page: { limit: 50, nextCursor: "next_-1" } }),
+    );
+    const { orders } = storefrontAt(baseUrl);
+    const updatedSince = new Date("2026-12-24T09:59:00+01:00");
+
+    const first = await orders.list(STORE, { updatedSince, limit: 50 });
+    await orders.list(STORE, {
+        updatedSince: "2026-12-24T09:59:00+01:00",
+        limit: 50,
+        cursor: first.page.nextCursor,
+    });
+    await orders.list(STORE);
+
+    assert.deepEqual(first.items, [order]);
+    for (const request of requests) {
+        assert.equal(`${request.method} ${request.path}`, `GET /api/stores/${STORE}/orders`);
+        assert.equal(request.headers["api-key"], API_KEY);
+        assert.equal(request.headers["x-shopper-token"], undefined);
+    }
+    assert.deepEqual(
+        requests.map((r) => Object.fromEntries(r.query)),
+        [
+            { updatedSince: "2026-12-24T08:59:00.000Z", limit: "50" },
+            { updatedSince: "2026-12-24T09:59:00+01:00", limit: "50", cursor: "next_-1" },
+            {},
+        ],
+    );
+});
+
+test("orders.list: a wrong time, cursor or store", async (t) => {
+    const replies = [
+        errorReply(400, "VALIDATION_FAILED", {
+            errors: [{ field: "updatedSince", message: "must be a time with a zone" }],
+        }),
+        errorReply(400, "INVALID_CURSOR"),
+        errorReply(404, "STORE_NOT_FOUND"),
+    ];
+    const { baseUrl, requests } = await stubServer(t, (_, i) => replies[i]);
+    const { orders } = storefrontAt(baseUrl);
+
+    await assert.rejects(orders.list(STORE, { updatedSince: new Date("no") }), RangeError);
+    assert.equal(requests.length, 0);
+
+    await assert.rejects(orders.list(STORE, { updatedSince: "yesterday" }), (err) => {
+        assert.ok(isWaysdropError(err, "VALIDATION_FAILED"));
+        assert.deepEqual(err.errors, [
+            { field: "updatedSince", message: "must be a time with a zone" },
+        ]);
+        return true;
+    });
+    for (const code of ["INVALID_CURSOR", "STORE_NOT_FOUND"]) {
+        await assert.rejects(orders.list(STORE, { cursor: "x" }), (err) => {
+            assert.ok(isWaysdropError(err, code));
+            assert.equal(err.statusCode, STOREFRONT_ERROR_STATUS[code]);
+            return true;
+        });
+    }
+});
+
+test("shoppers.signOut sends the token and no body", async (t) => {
+    const { baseUrl, requests } = await stubServer(t, () => ok({ signedOut: true }));
+    const { shoppers } = storefrontAt(baseUrl);
+
+    await assert.rejects(shoppers.signOut(STORE, {}), TypeError);
+    await assert.rejects(shoppers.signOut(STORE), TypeError);
+    assert.equal(requests.length, 0);
+
+    assert.deepEqual(await shoppers.signOut(STORE, { shopperToken: TOKEN }), { signedOut: true });
+    const [request] = requests;
+    assert.equal(`${request.method} ${request.path}`, `POST /api/stores/${STORE}/shoppers/sign-out`);
+    assert.equal(request.headers["x-shopper-token"], TOKEN);
+    assert.equal(request.raw.length, 0);
+});
+
+test("shoppers.signOut tells an ended token from one that may still work", async (t) => {
+    const replies = [
+        errorReply(401, "SHOPPER_TOKEN_INVALID"),
+        errorReply(503, "SERVICE_BUSY", {}, { "Retry-After": "5" }),
+    ];
+    const { baseUrl, requests } = await stubServer(t, (_, i) => replies[i]);
+    const { shoppers } = storefrontAt(baseUrl);
+    const signOut = () => shoppers.signOut(STORE, { shopperToken: TOKEN });
+
+    await assert.rejects(signOut(), (err) => isWaysdropError(err, "SHOPPER_TOKEN_INVALID"));
+    await assert.rejects(signOut(), (err) => {
+        assert.ok(isWaysdropError(err, "SERVICE_BUSY"));
+        assert.equal(err.statusCode, 503);
+        assert.equal(err.retryAfterSeconds, 5);
+        return true;
+    });
+    assert.equal(requests.length, 2, "never sent again by itself");
 });
