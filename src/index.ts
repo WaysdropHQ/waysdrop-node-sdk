@@ -15,6 +15,7 @@ export type {
     WaysdropErrorBody,
     WaysdropErrorCode,
     CommonErrorCode,
+    DeliveryRequestErrorCode,
     PackageErrorCode,
     WaysdropFieldError,
     MultiStopErrorCode,

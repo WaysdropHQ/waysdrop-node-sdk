@@ -560,7 +560,7 @@ try {
 
 `err.code` is `details.code` (`MULTI_STOP_ERROR_STATUS` lists the multi-stop codes with their status), `err.field` and `err.reason` are `details.field` and `details.reason`, and `err.retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `err.statusCode`.
 
-`COMMON_ERROR_STATUS` has the codes any `/api/*` call can return, and `STOREFRONT_ERROR_STATUS` those of the Storefront API.
+`COMMON_ERROR_STATUS` has the codes any `/api/*` call can return, and `STOREFRONT_ERROR_STATUS` those of the Storefront API. `PRICING_UNAVAILABLE` is 422 on a delivery (sending it again does not help) and 503 on the Storefront (try again in a moment).
 
 | Status | `err.code` | What to do |
 | ------ | ---------- | ---------- |
@@ -569,6 +569,7 @@ try {
 | 402 | `API_BILLING_UNPAID` | Top up your merchant wallet. |
 | 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | Change the request. Sending it again does not help. |
 | 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED` | Wait `err.retryAfterSeconds`. |
+| 503 | `MAINTENANCE` | Nothing was done. Send it again after `err.retryAfterSeconds`, with the same `idempotencyKey`. |
 | 503 | `SERVICE_BUSY` | The problem is on our side. Keep the key and the shopper token, and try again after `err.retryAfterSeconds`, with the same `idempotencyKey`. |
 
 `err.nextStep` is for you and your team: don't show it to shoppers. Log `err.correlationId`, and send it to Waysdrop support when you need help.

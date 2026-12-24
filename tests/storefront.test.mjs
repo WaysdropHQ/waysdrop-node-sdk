@@ -381,10 +381,13 @@ test("errors: details.code, extras and Retry-After come through", async () => {
 test("STOREFRONT_ERROR_STATUS agrees with MULTI_STOP_ERROR_STATUS on shared codes", () => {
     for (const [code, status] of Object.entries(STOREFRONT_ERROR_STATUS)) {
         assert.ok(Number.isInteger(status) && status >= 400 && status < 600, code);
-        if (code in MULTI_STOP_ERROR_STATUS) {
+        if (code in MULTI_STOP_ERROR_STATUS && code !== "PRICING_UNAVAILABLE") {
             assert.equal(MULTI_STOP_ERROR_STATUS[code], status, code);
         }
     }
+    // A route we can't price is final; a storefront price that is missing right now is not.
+    assert.equal(MULTI_STOP_ERROR_STATUS.PRICING_UNAVAILABLE, 422);
+    assert.equal(STOREFRONT_ERROR_STATUS.PRICING_UNAVAILABLE, 503);
     assert.equal(STOREFRONT_ERROR_STATUS.SHOPPER_TOKEN_INVALID, 401);
     assert.equal(STOREFRONT_ERROR_STATUS.STORE_NOT_TRADING, 403);
     assert.equal(STOREFRONT_ERROR_STATUS.PAYMENT_START_FAILED, 503);

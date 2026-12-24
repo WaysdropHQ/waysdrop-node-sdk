@@ -483,8 +483,8 @@ export type StorefrontBagLine = {
         code: StorefrontLineIssueCode;
         message: string;
         available: number | null;
-        /** On PRICE_OFFER_UNAVAILABLE: what is wrong with the price offer. */
-        reason?: StorefrontPriceOfferMissReason | null;
+        /** On PRICE_OFFER_UNAVAILABLE: what is wrong with the price offer. null otherwise. */
+        reason: StorefrontPriceOfferMissReason | null;
     } | null;
 };
 

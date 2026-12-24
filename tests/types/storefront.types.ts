@@ -15,6 +15,10 @@ import type {
     StorefrontBranchStock,
     StorefrontOrderPlaced,
     CommonErrorCode,
+    CreateDeliveryResponse,
+    MoneyWire,
+    StorefrontBagLine,
+    StorefrontPriceOfferMissReason,
     WaysdropFieldError,
 } from "../../src/index.js";
 import {
@@ -168,3 +172,14 @@ export function onError(err: unknown): readonly WaysdropFieldError[] {
     }
     return isWaysdropError(err, "VALIDATION_FAILED") ? err.errors : [];
 }
+
+// What a create answers about your part of the payment.
+export function paidNow(created: CreateDeliveryResponse): MoneyWire | null {
+    if (created.engine === undefined) return null;
+    const channel: "MERCHANT" | undefined = created.payment?.walletChannel;
+    void channel;
+    return created.payment?.debits?.[0]?.amount ?? created.quote?.total ?? null;
+}
+
+export const why = (line: StorefrontBagLine): StorefrontPriceOfferMissReason | null | undefined =>
+    line.issue?.reason;

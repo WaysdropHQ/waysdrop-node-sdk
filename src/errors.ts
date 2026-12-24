@@ -40,6 +40,8 @@ export const COMMON_ERROR_STATUS = {
     UNSUPPORTED_MEDIA_TYPE: 415,
     QUOTA_EXCEEDED: 429,
     RATE_LIMITED: 429,
+    /** Maintenance, or read-only for calls that change something. Nothing was done: send it again after `err.retryAfterSeconds`. */
+    MAINTENANCE: 503,
     /** The problem is on our side. Keep the key and the shopper token, and try again. */
     SERVICE_BUSY: 503,
 } as const;
@@ -100,20 +102,33 @@ export type MultiStopErrorCode = keyof typeof MULTI_STOP_ERROR_STATUS;
  * `details.code` values the Storefront routes (`client.storefront`, API
  * 3.1.0) return, with their HTTP status. Codes shared with multi-stop
  * (idempotency, `ADDRESS_PIN_MISMATCH`, `POD_UNAVAILABLE`, ...) are in both
- * maps with the same status. The codes any call can return are in
+ * maps with the same status, except `PRICING_UNAVAILABLE`: 422 on deliveries,
+ * 503 here. A code with a second status says so. The codes any call can return are in
  * `COMMON_ERROR_STATUS`. Row results of a stock push or a product sync
  * are not errors: read each row's `status`.
  */
 export const STOREFRONT_ERROR_STATUS = {
+    /** Sign-in: the account was closed (`details.restorableUntil` when it can come back). */
+    ACCOUNT_CLOSED: 400,
     CONTACT_REQUIRED: 400,
     IDEMPOTENCY_KEY_INVALID: 400,
     IDEMPOTENCY_KEY_REQUIRED: 400,
+    /** Sign-in: this phone or email can't be used on Waysdrop. */
+    IDENTITY_BLOCKED: 400,
     INVALID_CURSOR: 400,
+    /** Choose another date or slot. 409 on an order whose slot ends before the store opens. */
+    INVALID_DELIVERY_SLOT: 400,
+    /** The add-ons are not right for the product. */
+    INVALID_OPTIONS: 400,
+    /** Send one of the product's variants. */
+    INVALID_VARIANT: 400,
     LOGIN_CODE_INVALID: 400,
+    /** Take the code (`details.promoCode`) out. 409 when it stopped working while the order was placed. */
+    PROMO_INVALID: 400,
     STOPS_INVALID_INPUT: 400,
     SHOPPER_TOKEN_INVALID: 401,
     INSUFFICIENT_FUNDS: 402,
-    /** The next three: Waysdrop refuses this account a sign-in on your site. */
+    /** The next three: Waysdrop refuses this account a sign-in on your site. Don't send another code. */
     ACCOUNT_BANNED: 403,
     ACCOUNT_UNAVAILABLE: 403,
     PASSWORD_LOGIN_REQUIRED: 403,
@@ -125,15 +140,25 @@ export const STOREFRONT_ERROR_STATUS = {
     PRODUCT_NOT_FOUND: 404,
     QUOTE_NOT_FOUND: 404,
     STORE_NOT_FOUND: 404,
+    /** A flash deal in the bag has ended, is over the shopper's limit, or has sold out: quote again. */
+    FLASH_ENDED: 409,
+    FLASH_LIMIT_REACHED: 409,
+    FLASH_SOLD_OUT: 409,
     IDEMPOTENCY_KEY_REUSED: 409,
     IDEMPOTENCY_REQUEST_IN_PROGRESS: 409,
     IDEMPOTENCY_RESPONSE_UNAVAILABLE: 409,
     INSUFFICIENT_STOCK: 409,
+    /** The shopper owns or works for this store. */
+    OWN_STORE_PURCHASE: 409,
     PRICE_OFFER_CHANGED: 409,
     PRICE_OFFER_IN_USE: 409,
     PRICE_OFFER_UNAVAILABLE: 409,
-    /** An item can't be sold any more since the quote: quote again. */
+    /** An item has no price now: quote again without it. */
+    PRICE_UNAVAILABLE: 409,
+    /** An item is not on sale now: quote again without it. */
     PRODUCT_UNAVAILABLE: 409,
+    /** Two of the codes can't be used together. */
+    PROMO_CONFLICT: 409,
     RETURN_FEE_DUE: 409,
     RETURN_IN_APP: 409,
     RETURN_NOT_ELIGIBLE: 409,
@@ -141,23 +166,41 @@ export const STOREFRONT_ERROR_STATUS = {
     /** The seller takes no orders now: quote again. */
     STORE_UNAVAILABLE: 409,
     TOTAL_CHANGED: 409,
+    /** The variant is not on sale now: choose another one. */
+    VARIANT_UNAVAILABLE: 409,
+    /** A failed order retried after more than 2 hours: quote again and use a new `idempotencyKey`. */
+    CHECKOUT_SESSION_EXPIRED: 410,
     QUOTE_EXPIRED: 410,
     ADDRESS_PIN_MISMATCH: 422,
     ADDRESS_REQUIRED: 422,
+    /** The items are sold by more than 10 branches: split the bag. */
+    CHECKOUT_STORE_LIMIT: 422,
     CURRENCY_UNAVAILABLE: 422,
     DELIVERY_OPTIONS_INVALID: 422,
+    /** We can't deliver this bag to this address. */
+    DELIVERY_UNAVAILABLE: 422,
     ITEM_REQUIRED: 422,
     PAYMENT_UNAVAILABLE: 422,
     PICKUP_BRANCH_MISMATCH: 422,
+    /** This store's orders can't be collected: use DELIVERY. */
+    PICKUP_UNAVAILABLE: 422,
+    /** 409 when it was switched off since the quote. */
     POD_UNAVAILABLE: 422,
     /** 409 when the offer has ended or its reply time is over; 400 for a malformed amount, reason or note. */
     PRICE_OFFER_REFUSED: 422,
     RETURN_URL_NOT_ALLOWED: 422,
+    /** The address is farther than the store delivers. */
+    STORE_OUT_OF_RANGE: 422,
     LOGIN_RATE_LIMITED: 429,
+    /** Can come without `err.retryAfterSeconds`: `details.limit` says which limit. */
     PRICE_OFFER_LIMIT: 429,
     PROMO_RATE_LIMITED: 429,
     QUOTE_RATE_LIMITED: 429,
+    /** The address could not be looked up: try again. */
+    MAPS_UPSTREAM_UNAVAILABLE: 503,
     PAYMENT_START_FAILED: 503,
+    /** No price or exchange rate right now: try again in a moment. 422 on deliveries. */
+    PRICING_UNAVAILABLE: 503,
 } as const;
 
 export type StorefrontErrorCode = keyof typeof STOREFRONT_ERROR_STATUS;
@@ -168,12 +211,18 @@ export type PackageErrorCode =
     | "PACKAGE_WEIGHT_INVALID"
     | "PACKAGE_TOO_HEAVY";
 
+/** Codes only `createDeliveryRequest` returns, both 422. */
+export type DeliveryRequestErrorCode =
+    | "PAYMENT_METHOD_NOT_SUPPORTED"
+    | "DELIVERY_TYPE_NOT_SUPPORTED";
+
 /** A documented code, or any code the API adds later. */
 export type WaysdropErrorCode =
     | CommonErrorCode
     | MultiStopErrorCode
     | StorefrontErrorCode
     | PackageErrorCode
+    | DeliveryRequestErrorCode
     | (string & {});
 
 /** `details.reason` of `RECIPIENT_PHONE_REQUIRED`. */
