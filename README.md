@@ -533,7 +533,7 @@ app.post(
 );
 ```
 
-Supported events include `p2p.delivery.created`, `p2p.delivery.cancelled`, `delivery.*` lifecycle events, `payment.received`, `refund.processed`, and `order.*` — see [Waysdrop webhook docs](https://docs.waysdrop.com/get-started/webhooks).
+Supported events include `p2p.delivery.created`, `p2p.delivery.cancelled`, `delivery.*` lifecycle events, `payment.received`, `refund.processed`, and `order.*` — see [Waysdrop webhook docs](https://www.waysdrop.com/doc/get-started/webhooks).
 
 ---
 
@@ -810,7 +810,7 @@ const user = await oauth.getUserInfo(tokens.access_token);
 
 OAuth token/userinfo responses are **raw JSON** (not the Partner API `{ success, data }` envelope). Errors throw `OAuthError`.
 
-See `examples/oauth/` and [OAuth docs](https://docs.waysdrop.com/get-started/oauth). Protocol spec: [waysdrop-api-spec `openapi/oauth-protocol.yaml`](https://github.com/WaysdropHQ/waysdrop-api-spec).
+See `examples/oauth/` and [OAuth docs](https://www.waysdrop.com/doc/get-started/oauth) (for partners: sign in with your Waysdrop account and ask for access).
 
 ---
 
