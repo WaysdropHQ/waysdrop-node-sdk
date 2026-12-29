@@ -280,6 +280,18 @@ export type WebhookObjectKindV2 =
     (typeof WEBHOOK_V2_EVENT_OBJECT)[WebhookEventTypeV2];
 
 /**
+ * Who brings a delivery: `data.object.method` of a `delivery.*` event. With
+ * `store`, the store brings the order itself: `courier` is null and
+ * `delivery.assigned` is not sent. null is a store order not accepted yet, one
+ * the shopper collects, or one from before this field. The list can grow.
+ */
+export type DeliveryMethod =
+    | "courier"
+    | "warehouse"
+    | "store"
+    | (string & {});
+
+/**
  * `data.object` of a non-storefront event: its kind and id are typed; read
  * the rest against `schemas/webhooks/v2/<type>.v1.json`. Money fields are
  * `{ amountMinor: string, currency }`: parse with `parseMinorUnits`.
@@ -288,7 +300,9 @@ export type WebhookObjectV2<K extends WebhookObjectKindV2> = {
     readonly object: K;
     readonly id: string;
     readonly [field: string]: unknown;
-};
+} & (K extends "delivery"
+    ? { readonly method?: DeliveryMethod | null }
+    : unknown);
 
 type GenericEventType = Exclude<WebhookEventTypeV2, StorefrontWebhookEventType>;
 

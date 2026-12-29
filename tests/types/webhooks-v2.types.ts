@@ -3,6 +3,7 @@
  * fails the build if the line beneath it ever starts to compile.
  */
 import type {
+    DeliveryMethod,
     WebhookEventV2,
     WebhookSignatureErrorReason,
 } from "../../src/index.js";
@@ -47,6 +48,9 @@ switch (event.type) {
         const id: string = event.data.object.id;
         void kind;
         void id;
+        const method: DeliveryMethod | null | undefined =
+            event.data.object.method;
+        void method;
         break;
     }
     case "delivery.stop.arrived": {
