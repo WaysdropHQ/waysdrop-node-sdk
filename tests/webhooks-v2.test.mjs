@@ -343,3 +343,15 @@ test("the legacy verifySignature is unchanged and both live on the root export",
     assert.equal(root.verifyWebhookV2, verifyWebhookV2);
     assert.equal(root.WebhookSignatureError, WebhookSignatureError);
 });
+
+test("delivery method: known, null and unknown values all come through", () => {
+    for (const method of ["store", null, "drone"]) {
+        const body = JSON.stringify({
+            id: "evt_m",
+            type: "delivery.collected",
+            data: { object: { object: "delivery", id: "d1", method } },
+        });
+        const event = constructWebhookEventV2(body, sign([S1], T, body), S1, at(T));
+        assert.equal(event.data.object.method, method);
+    }
+});
