@@ -662,7 +662,7 @@ try {
 
 `err.code` is `details.code` (`MULTI_STOP_ERROR_STATUS` lists the codes of creating a delivery with their status), `err.field` and `err.reason` are `details.field` and `details.reason`, and `err.retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `err.statusCode`.
 
-`COMMON_ERROR_STATUS` has the codes any `/api/*` call can return, `STOREFRONT_ERROR_STATUS` those of the Storefront API, `PAYMENT_ERROR_STATUS` those of `createPaymentCheckout`, `DELIVERY_ERROR_STATUS` those of cancelling and of the collection link, and `WEBHOOK_ERROR_STATUS` those of `client.webhooks`. `PRICING_UNAVAILABLE` is 422 on a delivery or a return quote (sending it again does not help) and 503 on the Storefront (try again in a moment).
+`COMMON_ERROR_STATUS` has the codes any `/api/*` call can return, `STOREFRONT_ERROR_STATUS` those of the Storefront API, `PAYMENT_ERROR_STATUS` those of `createPaymentCheckout`, `DELIVERY_REQUEST_ERROR_STATUS` those only `createDeliveryRequest` returns, `CANCEL_DELIVERY_ERROR_STATUS` and `COLLECTION_LINK_ERROR_STATUS` those of cancelling and of the collection link, and `WEBHOOK_ERROR_STATUS` those of `client.webhooks`. `PRICING_UNAVAILABLE` is 422 on a delivery or a return quote (sending it again does not help) and 503 on the Storefront (try again in a moment).
 
 | Status | `err.code` | What to do |
 | ------ | ---------- | ---------- |

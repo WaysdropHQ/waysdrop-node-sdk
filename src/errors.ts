@@ -225,10 +225,17 @@ export type PackageErrorCode =
     | "PACKAGE_WEIGHT_INVALID"
     | "PACKAGE_TOO_HEAVY";
 
-/** Codes only `createDeliveryRequest` returns, both 422. */
+/**
+ * Codes only `createDeliveryRequest` returns, with their HTTP status. The
+ * others it can return are in `MULTI_STOP_ERROR_STATUS`.
+ */
+export const DELIVERY_REQUEST_ERROR_STATUS = {
+    PAYMENT_METHOD_NOT_SUPPORTED: 422,
+    DELIVERY_TYPE_NOT_SUPPORTED: 422,
+} as const;
+
 export type DeliveryRequestErrorCode =
-    | "PAYMENT_METHOD_NOT_SUPPORTED"
-    | "DELIVERY_TYPE_NOT_SUPPORTED";
+    keyof typeof DELIVERY_REQUEST_ERROR_STATUS;
 
 /** Codes of `createPaymentCheckout`, with their HTTP status. */
 export const PAYMENT_ERROR_STATUS = {
@@ -240,20 +247,31 @@ export const PAYMENT_ERROR_STATUS = {
 
 export type PaymentErrorCode = keyof typeof PAYMENT_ERROR_STATUS;
 
-/** Codes of `cancelDeliveryRequest` and `resendCollectionLink`, with their HTTP status. */
-export const DELIVERY_ERROR_STATUS = {
+/** Codes of `resendCollectionLink`, with their HTTP status. */
+export const COLLECTION_LINK_ERROR_STATUS = {
+    /** Not one of your deliveries. */
     DELIVERY_NOT_FOUND: 404,
-    /** The courier has collected it, or it has ended. */
-    DELIVERY_NOT_CANCELLABLE: 409,
-    /** This pickup needs no confirmation, or it is already done. */
-    COLLECTION_LINK_NOT_NEEDED: 409,
-    /** No courier has taken it yet: the link goes out when one does. */
+    /** No courier has taken it yet: the link is sent by itself once one does. */
     COLLECTION_NOT_READY: 409,
-    /** 1 a minute and 5 a day per pickup. */
+    /**
+     * Nothing to send. `err.reason` is `FINISHED` (the pickup is done or
+     * closed), `NO_LINK_USED` (no code, or confirmed in the app) or
+     * `NO_CONTACT` (no phone number or email at the pickup).
+     */
+    COLLECTION_LINK_NOT_NEEDED: 409,
+    /** 1 a minute and 5 a day per pickup: wait `err.retryAfterSeconds`. */
     COLLECTION_LINK_LIMIT: 429,
 } as const;
 
-export type DeliveryErrorCode = keyof typeof DELIVERY_ERROR_STATUS;
+export type CollectionLinkErrorCode = keyof typeof COLLECTION_LINK_ERROR_STATUS;
+
+/** Codes of `cancelDeliveryRequest`, with their HTTP status. */
+export const CANCEL_DELIVERY_ERROR_STATUS = {
+    /** The courier has collected it, or it has ended. */
+    DELIVERY_NOT_CANCELLABLE: 409,
+} as const;
+
+export type CancelDeliveryErrorCode = keyof typeof CANCEL_DELIVERY_ERROR_STATUS;
 
 /**
  * `err.code` values of `client.webhooks`, with their HTTP status. The general
@@ -315,7 +333,8 @@ export type WaysdropErrorCode =
     | PackageErrorCode
     | DeliveryRequestErrorCode
     | PaymentErrorCode
-    | DeliveryErrorCode
+    | CollectionLinkErrorCode
+    | CancelDeliveryErrorCode
     | WebhookErrorCode
     | UploadErrorCode
     | (string & {});

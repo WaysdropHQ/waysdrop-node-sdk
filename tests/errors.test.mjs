@@ -3,7 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
     COMMON_ERROR_STATUS,
-    DELIVERY_ERROR_STATUS,
+    CANCEL_DELIVERY_ERROR_STATUS,
+    COLLECTION_LINK_ERROR_STATUS,
+    DELIVERY_REQUEST_ERROR_STATUS,
     MULTI_STOP_ERROR_STATUS,
     PAYMENT_ERROR_STATUS,
     STOREFRONT_ERROR_STATUS,
@@ -44,7 +46,9 @@ test("the lists of codes agree on the codes they share", () => {
         MULTI_STOP_ERROR_STATUS,
         STOREFRONT_ERROR_STATUS,
         PAYMENT_ERROR_STATUS,
-        DELIVERY_ERROR_STATUS,
+        DELIVERY_REQUEST_ERROR_STATUS,
+        COLLECTION_LINK_ERROR_STATUS,
+        CANCEL_DELIVERY_ERROR_STATUS,
         WEBHOOK_ERROR_STATUS,
     ];
     const statusOf = new Map();
