@@ -325,7 +325,37 @@ export type MerchantWallet = {
     balanceDisplay?: DisplayMoney;
 };
 
-export type PaymentCheckoutResponse = HostedCheckoutFields;
+/**
+ * An amount in the currency's smallest unit, as text: `{ minor: "500000",
+ * currency: "NGN" }` is NGN 5,000.00. Use `BigInt(minor)`, never a float.
+ */
+export type MinorAmount = { minor: string; currency: string };
+
+export type PaymentCheckoutResponse = HostedCheckoutFields & {
+    /**
+     * What your wallet gets when this is paid in full. It can be another
+     * amount and currency than `charge_amount`, which the payer pays. Null
+     * when it can't be said exactly.
+     */
+    credit?: MinorAmount | null;
+};
+
+/** A payment found by your own reference. */
+export type PaymentLookup = Record<string, unknown> & {
+    /** Waysdrop's reference. */
+    reference: string;
+    status: string;
+    /** A decimal text, such as `"2500.00"`. */
+    amount: string;
+    /** The currency of `amount`; null means US dollars. */
+    currency: string | null;
+    externalReference: string | null;
+    merchantReference: string | null;
+    deliveryId: string | null;
+    trackingId: string | null;
+    createdAt: string;
+    updatedAt: string;
+};
 
 export type StoreProfile = {
     id: string;
