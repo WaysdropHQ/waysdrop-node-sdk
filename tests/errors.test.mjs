@@ -3,8 +3,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
     COMMON_ERROR_STATUS,
+    DELIVERY_ERROR_STATUS,
     MULTI_STOP_ERROR_STATUS,
+    PAYMENT_ERROR_STATUS,
     STOREFRONT_ERROR_STATUS,
+    WEBHOOK_ERROR_STATUS,
     WaysdropClient,
     WaysdropError,
     isWaysdropError,
@@ -36,9 +39,21 @@ test("every common code comes through with its status, next step and call id", a
 });
 
 test("the lists of codes agree on the codes they share", () => {
-    for (const other of [MULTI_STOP_ERROR_STATUS, STOREFRONT_ERROR_STATUS]) {
-        for (const [code, status] of Object.entries(COMMON_ERROR_STATUS)) {
-            if (code in other) assert.equal(other[code], status, code);
+    const lists = [
+        COMMON_ERROR_STATUS,
+        MULTI_STOP_ERROR_STATUS,
+        STOREFRONT_ERROR_STATUS,
+        PAYMENT_ERROR_STATUS,
+        DELIVERY_ERROR_STATUS,
+        WEBHOOK_ERROR_STATUS,
+    ];
+    const statusOf = new Map();
+    for (const list of lists) {
+        for (const [code, status] of Object.entries(list)) {
+            // The one code with two: 422 on deliveries, 503 on the Storefront.
+            if (code === "PRICING_UNAVAILABLE") continue;
+            assert.equal(statusOf.get(code) ?? status, status, code);
+            statusOf.set(code, status);
         }
     }
 });
@@ -78,4 +93,15 @@ test("the call id is read from the header when the body has none", async (t) => 
     assert.equal(noId.correlationId, "call-1");
     assert.equal(noId.nextStep, undefined);
     assert.deepEqual(noId.errors, []);
+});
+
+test("a reused idempotency key is a 409, and is not sent again", async (t) => {
+    const { baseUrl, requests } = await stubServer(t, () => apiError(409, "IDEMPOTENCY_KEY_REUSED"));
+    const client = new WaysdropClient({ apiKey: KEY, baseUrl });
+    for (const call of [client.createDeliveryRequest({}, undefined, { idempotencyKey: "k" }), client.createMultiStopDelivery({}, { idempotencyKey: "k" })]) {
+        const err = await call.then(() => assert.fail("it did not fail"), (e) => e);
+        assert.ok(isWaysdropError(err, "IDEMPOTENCY_KEY_REUSED"));
+        assert.equal(err.statusCode, 409);
+    }
+    assert.equal(requests.length, 2); // it is never sent again by itself
 });

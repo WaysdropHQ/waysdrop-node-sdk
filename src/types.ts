@@ -1,7 +1,13 @@
+import type { AddressPinSource } from "./multi-stop.js";
+
 export type DisplayMoneyLocal = {
     currency: string;
     amount: number;
     symbol: string;
+    /** true: the exchange rate is older than it should be. */
+    isStale?: boolean;
+    /** true: at the rate saved with the record, not today's. */
+    fromSnapshot?: boolean;
 };
 
 export type DisplayMoney = {
@@ -14,6 +20,16 @@ export type RoutePoint = {
     lat?: number;
     lon?: number;
     googlePlaceId?: string;
+    /** Where `lat` and `lon` come from. `CONFIRMED_PIN` is never moved. */
+    pinSource?: AddressPinSource;
+    /** How exact a GPS pin is, in metres (0 to 5000). */
+    gpsAccuracyM?: number;
+    /** When the GPS pin was taken (ISO 8601). */
+    gpsFixAt?: string;
+    /** For the courier: "Opposite the blue gate". At most 120 characters. */
+    landmark?: string | null;
+    /** For the courier, at most 500 characters. */
+    deliveryInstructions?: string | null;
 };
 
 export type UrgencyType = "PRIORITY" | "STANDARD" | "SCHEDULED";
@@ -46,10 +62,24 @@ export type ApiGetRouteData = {
     destination: RoutePoint;
 };
 
+/** One kind of item in a price without saved packages. */
+export type ApiPricingItem = {
+    packageType: string;
+    /** Kilograms of one. */
+    weight: number;
+    /** Default 1. */
+    quantity?: number;
+};
+
 export type ApiCalculateRouteCost = ApiGetRouteData & {
     packagesId?: string[];
     totalWeight?: number;
+    /** In US dollars. */
     totalValue?: number;
+    /** What `totalWeight` is, such as `Electronics`. Not used with `packagesId` or `items`. */
+    packageType?: string;
+    /** What makes up `totalWeight`. Not used with `packagesId`. */
+    items?: ApiPricingItem[];
     urgencyType?: UrgencyType;
     deliveryDate?: string;
     deliverySlot?: string;
@@ -57,6 +87,8 @@ export type ApiCalculateRouteCost = ApiGetRouteData & {
     fleetTypeId?: string;
     courierSelection?: CourierMatching;
     courierId?: string;
+    /** The couriers you choose with `SPECIFIC`. A price is for the first. */
+    courierIds?: string[];
     courierProfileId?: string;
     deliveryFeePayer?: DeliveryFeePayer;
     currency?: string;
@@ -88,6 +120,7 @@ export type ApiCreateDeliveryRequest = ApiCalculateRouteCost & {
     notify3rdParty?: boolean;
     courierSelection: CourierMatching;
     courierId?: string;
+    /** Leave it out. Only pages of Waysdrop itself are accepted (400 otherwise). */
     callbackUrl?: string;
     externalReference?: string;
 };
@@ -107,6 +140,7 @@ type PackageFields = {
     description?: string | null;
     value?: number;
     inputCurrency?: string;
+    /** An address from `uploadImages`, sent within 24 hours. */
     image?: string;
 };
 
@@ -133,7 +167,8 @@ export type ApiEditPackage = PackageFields & {
 export type CreateDeliveryRequestOptions = {
     /**
      * Makes a retry safe: 1 to 255 characters of `[A-Za-z0-9_.:-]`. Use one per
-     * delivery and the same one on every retry of it.
+     * delivery and the same one on every retry of it, with the same body.
+     * With another body it is a 409 `IDEMPOTENCY_KEY_REUSED`.
      */
     idempotencyKey?: string;
 };
@@ -147,6 +182,7 @@ export type ApiCreatePaymentCheckout = {
     externalReference?: string;
     currencyCode?: string;
     inputCurrency?: string;
+    /** Leave it out. Only pages of Waysdrop itself are accepted (400 otherwise). */
     callbackUrl?: string;
 };
 

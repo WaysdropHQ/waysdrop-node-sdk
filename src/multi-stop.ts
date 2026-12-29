@@ -167,8 +167,8 @@ export type CreateFromStops = DeliveryStopsRequest & { quoteId?: never };
 
 /**
  * How you pay. `WALLET` debits your merchant wallet (the key needs the
- * `wallet:spend` scope); `CHECKOUT` returns a hosted link and may name where
- * it returns to.
+ * `wallet:spend` scope); `CHECKOUT` returns a link to
+ * Waysdrop's payment page.
  */
 export type MultiStopPaymentInput =
     | {
@@ -181,7 +181,7 @@ export type MultiStopPaymentInput =
       }
     | {
           payment: { method: "CHECKOUT"; walletCurrency?: never };
-          /** Where the hosted checkout returns (http or https, an allowed origin). */
+          /** Leave it out. Only pages of Waysdrop itself are accepted (400 otherwise). */
           callbackUrl?: string;
       };
 
@@ -211,7 +211,9 @@ export type CreateMultiStopDelivery = (CreateFromQuote | CreateFromStops) &
 export type CreateMultiStopDeliveryOptions = {
     /**
      * Required. 1 to 255 characters of `[A-Za-z0-9_.:-]`. Use a new UUID per
-     * booking and the same one on every retry of it: a retry never charges twice.
+     * booking and the same one on every retry of it, with the same body: a
+     * retry never charges twice. With another body it is a 409
+     * `IDEMPOTENCY_KEY_REUSED`.
      */
     idempotencyKey: string;
     /** Display currency of `delivery` (query `currency`). */

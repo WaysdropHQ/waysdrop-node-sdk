@@ -25,6 +25,8 @@ const CALLS = {
     "partner read": [WaysdropError, (url) => merchant(url).listFleetTypes()],
     "partner write": [WaysdropError, (url) => merchant(url).createDeliveryRequest({})],
     storefront: [WaysdropError, (url) => merchant(url).storefront.catalogue.listStores()],
+    webhooks: [WaysdropError, (url) => merchant(url).webhooks.listEndpoints()],
+    upload: [WaysdropError, (url) => merchant(url).uploadImages([new Uint8Array([0xff, 0xd8, 0xff])])],
     "oauth token": [OAuthError, (url) => oauth(url).exchangeCode({ code: "c" })],
     "oauth refresh": [OAuthError, (url) => oauth(url).refreshToken("r")],
     "oauth revoke": [OAuthError, (url) => oauth(url).revokeToken("r")],
@@ -77,7 +79,7 @@ test("the key and the secret are sent, but never shown with the client", async (
     await auth.refreshToken("r");
     assert.equal(requests[0].headers["api-key"], KEY);
     assert.equal(requests[1].json.client_secret, SECRET);
-    for (const thing of [client, client.storefront, auth]) {
+    for (const thing of [client, client.storefront, client.webhooks, auth]) {
         const text = inspect(thing, { depth: null, showHidden: true }) + JSON.stringify(thing) + JSON.stringify({ ...thing });
         assert.ok(!text.includes(KEY) && !text.includes(SECRET));
     }
@@ -165,6 +167,15 @@ test("an id can't take the key to another route, and the promise rejects", async
         (id) => client.getDelivery(id),
         (id) => client.resendCollectionLink(id),
         (id) => client.storefront.catalogue.listBranches(id),
+        (id) => client.webhooks.getEndpoint(id),
+        (id) => client.webhooks.updateEndpoint(id, {}),
+        (id) => client.webhooks.deleteEndpoint(id),
+        (id) => client.webhooks.rotateSecret(id),
+        (id) => client.webhooks.ping(id),
+        (id) => client.webhooks.listDeliveries(id),
+        (id) => client.webhooks.replay(id, { from: "a", to: "b" }),
+        (id) => client.webhooks.getDelivery(id),
+        (id) => client.webhooks.resendDelivery(id),
     ];
     for (const call of calls) {
         for (const id of ["", ".", ".."]) {

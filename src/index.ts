@@ -6,6 +6,9 @@ export {
     toWaysdropError,
     isWaysdropError,
     COMMON_ERROR_STATUS,
+    PAYMENT_ERROR_STATUS,
+    WEBHOOK_ERROR_STATUS,
+    DELIVERY_ERROR_STATUS,
     DROP_CODE_UNREACHABLE,
     MULTI_STOP_ERROR_STATUS,
     STOREFRONT_ERROR_STATUS,
@@ -15,6 +18,10 @@ export type {
     WaysdropErrorBody,
     WaysdropErrorCode,
     CommonErrorCode,
+    UploadErrorCode,
+    PaymentErrorCode,
+    WebhookErrorCode,
+    DeliveryErrorCode,
     DeliveryRequestErrorCode,
     PackageErrorCode,
     WaysdropFieldError,
@@ -30,6 +37,10 @@ export {
     STOREFRONT_WEBHOOK_EVENT_TYPES,
     isStorefrontWebhookEvent,
 } from "./storefront.js";
+export type { ImageFile } from "./files.js";
+export type { UploadedImage, UploadImagesResponse } from "./uploads.js";
+export type * from "./webhook-endpoints.js";
+export { WebhooksApi } from "./webhook-endpoints.js";
 export type * from "./types.js";
 export type * from "./responses.js";
 export type * from "./webhook-types.js";

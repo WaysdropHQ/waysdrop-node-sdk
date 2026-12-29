@@ -34,6 +34,35 @@ export function checkPath(path: string): void {
     }
 }
 
+/** One part of a path, encoded: an id can't add a `/` or a `?`. */
+export const seg = (value: string): string => encodeURIComponent(value);
+
+type QueryValue = string | number | undefined;
+
+/** `?a=1&b=2`; arrays repeat the key. Empty string when nothing is set. */
+export function query(
+    entries: ReadonlyArray<readonly [string, QueryValue | readonly string[]]>,
+): string {
+    const params = new URLSearchParams();
+    for (const [key, value] of entries) {
+        if (value === undefined) continue;
+        if (typeof value === "string" || typeof value === "number") {
+            params.append(key, String(value));
+        } else {
+            for (const v of value) params.append(key, v);
+        }
+    }
+    const s = params.toString();
+    return s ? `?${s}` : "";
+}
+
+/** ISO 8601 text. Throws `RangeError` on an invalid `Date`. */
+export function isoTime(time: Date | string): string;
+export function isoTime(time: Date | string | undefined): string | undefined;
+export function isoTime(time: Date | string | undefined): string | undefined {
+    return time instanceof Date ? time.toISOString() : time;
+}
+
 /** Seconds of a delta-seconds `Retry-After`, else undefined (HTTP dates are ignored). */
 export function retryAfterSeconds(header: string | null): number | undefined {
     if (!header || !/^\d{1,6}$/.test(header.trim())) return undefined;

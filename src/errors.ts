@@ -6,6 +6,8 @@ export type WaysdropErrorBody = {
     correlationId?: string;
     details?: Record<string, unknown>;
     quota?: Record<string, unknown>;
+    /** Where `/v2/*` lists the wrong fields; `/api/*` has them in `details.errors`. */
+    errors?: readonly WaysdropFieldError[];
     /** Seconds from the `Retry-After` header (429, 409 IDEMPOTENCY_REQUEST_IN_PROGRESS). */
     retryAfterSeconds?: number;
 };
@@ -14,7 +16,8 @@ export type WaysdropErrorBody = {
  * `details.code` values any `/api/*` call can return, with their HTTP status:
  * the request can't be read, the key is refused, a limit is reached, or
  * Waysdrop is busy. `err.nextStep` says what to do about a refused key, a
- * limit, `MAINTENANCE` and `SERVICE_BUSY`.
+ * limit, `MAINTENANCE` and `SERVICE_BUSY`. On `client.webhooks` these codes are
+ * in `err.reason` instead: see `WEBHOOK_ERROR_STATUS`.
  */
 export const COMMON_ERROR_STATUS = {
     /** A field is wrong: see `err.errors`. */
@@ -29,6 +32,8 @@ export const COMMON_ERROR_STATUS = {
     API_BILLING_UNPAID: 402,
     API_KEY_INACTIVE: 403,
     API_KEY_EXPIRED: 403,
+    /** Waysdrop suspended a store of this account: contact support. The same key works again afterwards. */
+    API_KEY_STORE_SUSPENDED: 403,
     API_KEY_ORIGIN_NOT_ALLOWED: 403,
     /** 401 on a route that takes no public key at all. */
     API_KEY_PUBLIC_NOT_ALLOWED: 403,
@@ -72,6 +77,7 @@ export const MULTI_STOP_ERROR_STATUS = {
     QUOTE_CONSUMED: 409,
     QUOTE_STALE: 409,
     CHECKOUT_LINK_UNAVAILABLE: 409,
+    /** This key was used with another body. Nothing was done: use a new key for something new. */
     IDEMPOTENCY_KEY_REUSED: 409,
     IDEMPOTENCY_REQUEST_IN_PROGRESS: 409,
     IDEMPOTENCY_RESPONSE_UNAVAILABLE: 409,
@@ -85,6 +91,8 @@ export const MULTI_STOP_ERROR_STATUS = {
     TIME_WINDOW_INFEASIBLE: 422,
     ROUTE_UNREACHABLE: 422,
     CAPACITY_EXCEEDED: 422,
+    /** We don't know this `currency`. Nothing was created or charged. */
+    CURRENCY_UNAVAILABLE: 422,
     PRICING_UNAVAILABLE: 422,
     PACKAGE_TOO_HEAVY_FOR_TYPE: 422,
     PACKAGE_TYPE_VEHICLE_NOT_ALLOWED: 422,
@@ -92,6 +100,8 @@ export const MULTI_STOP_ERROR_STATUS = {
     NO_EQUIPPED_COURIERS: 422,
     POD_UNAVAILABLE: 422,
     PAYMENT_METHOD_UNAVAILABLE: 422,
+    /** No payment page for this amount or country. Nothing was created or charged. */
+    PAYMENT_UNAVAILABLE: 422,
     RECIPIENT_PHONE_REQUIRED: 422,
     MAPS_UPSTREAM_UNAVAILABLE: 503,
 } as const;
@@ -220,6 +230,83 @@ export type DeliveryRequestErrorCode =
     | "PAYMENT_METHOD_NOT_SUPPORTED"
     | "DELIVERY_TYPE_NOT_SUPPORTED";
 
+/** Codes of `createPaymentCheckout`, with their HTTP status. */
+export const PAYMENT_ERROR_STATUS = {
+    /** No payment page for this amount or country. Nothing was charged. */
+    PAYMENT_UNAVAILABLE: 422,
+    /** Too much for one payment: `details.maximum.charge` is the most the payer can pay now. */
+    TOP_UP_OVER_MAXIMUM: 422,
+} as const;
+
+export type PaymentErrorCode = keyof typeof PAYMENT_ERROR_STATUS;
+
+/** Codes of `cancelDeliveryRequest` and `resendCollectionLink`, with their HTTP status. */
+export const DELIVERY_ERROR_STATUS = {
+    DELIVERY_NOT_FOUND: 404,
+    /** The courier has collected it, or it has ended. */
+    DELIVERY_NOT_CANCELLABLE: 409,
+    /** This pickup needs no confirmation, or it is already done. */
+    COLLECTION_LINK_NOT_NEEDED: 409,
+    /** No courier has taken it yet: the link goes out when one does. */
+    COLLECTION_NOT_READY: 409,
+    /** 1 a minute and 5 a day per pickup. */
+    COLLECTION_LINK_LIMIT: 429,
+} as const;
+
+export type DeliveryErrorCode = keyof typeof DELIVERY_ERROR_STATUS;
+
+/**
+ * `err.code` values of `client.webhooks`, with their HTTP status. The general
+ * ones come first. For a refused key or a limit `err.reason` says exactly
+ * what is wrong, with a code of `COMMON_ERROR_STATUS` such as
+ * `API_KEY_EXPIRED`.
+ */
+export const WEBHOOK_ERROR_STATUS = {
+    /** An id is not a UUID, or the body can't be read. */
+    BAD_REQUEST: 400,
+    INVALID_CURSOR: 400,
+    /** A field is wrong: see `err.errors`. */
+    VALIDATION_FAILED: 400,
+    /** The key is missing, wrong or a public one: see `err.reason`. */
+    UNAUTHENTICATED: 401,
+    /** Unpaid API usage: top up your merchant wallet. */
+    HTTP_402: 402,
+    /** The key can't be used now: see `err.reason`. */
+    FORBIDDEN: 403,
+    RATE_LIMITED: 429,
+    INTERNAL_ERROR: 500,
+    SERVICE_UNAVAILABLE: 503,
+    WEBHOOK_DELIVERY_NOT_FOUND: 404,
+    WEBHOOK_ENDPOINT_NOT_FOUND: 404,
+    /** It is being sent right now: look at it again in a moment. */
+    WEBHOOK_DELIVERY_IN_FLIGHT: 409,
+    /** Switch the endpoint on first: `updateEndpoint(id, { status: "enabled" })`. */
+    WEBHOOK_ENDPOINT_DISABLED: 409,
+    /** You have `details.max` endpoints: delete one first. */
+    WEBHOOK_ENDPOINT_LIMIT: 409,
+    /** Only an endpoint that is `legacy` already can be sent `format: "legacy"`. */
+    WEBHOOK_FORMAT_LEGACY_ONLY: 409,
+    /** A `legacy` endpoint is always sent every event. Move it to `v2` to choose. */
+    WEBHOOK_LEGACY_EVENTS_FIXED: 409,
+    /** `details.types` names the ones we don't know. */
+    WEBHOOK_EVENT_TYPE_UNKNOWN: 422,
+    /** `from` must be before `to`, at most 7 days before it and 28 days ago. */
+    WEBHOOK_REPLAY_RANGE_INVALID: 422,
+    /** We can't send to this address: `err.reason` says why, such as `NOT_HTTPS`. */
+    WEBHOOK_URL_INVALID: 422,
+    /** 5 pings a minute per endpoint. */
+    WEBHOOK_PING_RATE_LIMITED: 429,
+} as const;
+
+export type WebhookErrorCode = keyof typeof WEBHOOK_ERROR_STATUS;
+
+/**
+ * 415 of `uploadImages`: a photo in the iPhone's HEIC format. Turn it into a
+ * JPG or PNG. The library finds nearly all of them before sending. Other
+ * refused files have only a status (400, 413 or 415), and no code.
+ */
+export type UploadErrorCode = "UPLOAD_HEIC_UNSUPPORTED";
+
 /** A documented code, or any code the API adds later. */
 export type WaysdropErrorCode =
     | CommonErrorCode
@@ -227,6 +314,10 @@ export type WaysdropErrorCode =
     | StorefrontErrorCode
     | PackageErrorCode
     | DeliveryRequestErrorCode
+    | PaymentErrorCode
+    | DeliveryErrorCode
+    | WebhookErrorCode
+    | UploadErrorCode
     | (string & {});
 
 /** `details.reason` of `RECIPIENT_PHONE_REQUIRED`. */
@@ -240,7 +331,12 @@ const PUBLIC_KEY_REGEX = /^wsp_pub_(live|staging)_[a-f0-9]{64}$/;
 const stringOf = (v: unknown): string | undefined =>
     typeof v === "string" ? v : undefined;
 
-/** `details.errors`, without anything that is not a field and a message. O(n). */
+const recordOf = (v: unknown): Record<string, unknown> | undefined =>
+    typeof v === "object" && v !== null && !Array.isArray(v)
+        ? (v as Record<string, unknown>)
+        : undefined;
+
+/** The wrong fields, without anything that is not a field and a message. O(n). */
 function fieldErrorsOf(value: unknown): WaysdropFieldError[] {
     if (!Array.isArray(value)) return [];
     return value.flatMap((entry: unknown) => {
@@ -255,6 +351,7 @@ function fieldErrorsOf(value: unknown): WaysdropFieldError[] {
 export class WaysdropError extends Error {
     readonly statusCode: number;
     readonly details?: Record<string, unknown>;
+    /** On `QUOTA_EXCEEDED`: `limit`, `remaining`, `resetAt` and `resetIn` (seconds). */
     readonly quota?: Record<string, unknown>;
     readonly path?: string;
     /**
@@ -267,7 +364,7 @@ export class WaysdropError extends Error {
     /** `details.reason`: a finer machine reason (e.g. `DROP_CODE_UNREACHABLE`, `COURIERS_DIFFER`). */
     readonly reason?: string;
     /**
-     * `details.errors`: what is wrong with a `VALIDATION_FAILED` request, one
+     * What is wrong with a `VALIDATION_FAILED` request, one
      * entry per problem. Empty on any other error, and when no single field
      * is to blame (a body that is not JSON): `message` says what is.
      */
@@ -288,12 +385,12 @@ export class WaysdropError extends Error {
         this.name = "WaysdropError";
         this.statusCode = body.statusCode;
         this.details = body.details;
-        this.quota = body.quota;
+        this.quota = body.quota ?? recordOf(body.details?.quota);
         this.path = body.path;
         this.code = stringOf(body.details?.code);
         this.field = stringOf(body.details?.field);
         this.reason = stringOf(body.details?.reason);
-        this.errors = fieldErrorsOf(body.details?.errors);
+        this.errors = fieldErrorsOf(body.details?.errors ?? body.errors);
         this.nextStep = stringOf(body.details?.nextStep);
         this.correlationId = stringOf(body.correlationId);
         this.retryAfterSeconds = body.retryAfterSeconds;

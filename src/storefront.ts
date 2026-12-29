@@ -15,7 +15,10 @@ import {
     badSecret,
     BAD_IDEMPOTENCY_KEY,
     isIdempotencyKey,
+    isoTime,
     isPlainSecret,
+    query,
+    seg,
 } from "./request-rules.js";
 
 // ------------------------------------------------------------------ shared
@@ -136,6 +139,9 @@ export type StorefrontVariant = {
 
 export type StorefrontAttribute = { key: string; value: string };
 
+/** `NEW`, or `USED` for something that had an owner before. */
+export type StorefrontProductCondition = "NEW" | "USED";
+
 export type StorefrontProduct = {
     id: string;
     /** Readable name and short id; keeps working after a rename. */
@@ -143,6 +149,8 @@ export type StorefrontProduct = {
     name: string;
     sku: string | null;
     description: string | null;
+    /** New or used; null when the store has not said. */
+    condition?: StorefrontProductCondition | null;
     images: StorefrontImage[];
     /** Widest first, at most 3. */
     category: string[];
@@ -308,6 +316,8 @@ export type StorefrontSyncProduct = {
     sku: string;
     name?: string;
     description?: string;
+    /** `null` clears it. */
+    condition?: StorefrontProductCondition | null;
     price?: StorefrontSyncPrice;
     images?: string[];
     category?: string[];
@@ -1011,30 +1021,8 @@ export type StorefrontTransport = <T>(
 
 const SHOPPER_TOKEN_HEADER = "X-Shopper-Token";
 
-const seg = (value: string): string => encodeURIComponent(value);
 const storePath = (storeId: string, rest = ""): string =>
     `/api/stores/${seg(storeId)}${rest}`;
-
-type QueryValue = string | number | undefined;
-
-/** `?a=1&b=2`; arrays repeat the key. Empty string when nothing is set. */
-function query(entries: ReadonlyArray<readonly [string, QueryValue | readonly string[]]>): string {
-    const params = new URLSearchParams();
-    for (const [key, value] of entries) {
-        if (value === undefined) continue;
-        if (typeof value === "string" || typeof value === "number") {
-            params.append(key, String(value));
-        } else {
-            for (const v of value) params.append(key, v);
-        }
-    }
-    const s = params.toString();
-    return s ? `?${s}` : "";
-}
-
-/** ISO 8601 text. Throws `RangeError` on an invalid `Date`. */
-const isoTime = (time: Date | string | undefined): string | undefined =>
-    time instanceof Date ? time.toISOString() : time;
 
 const pageQuery = (p: StorefrontPageParams = {}) =>
     [

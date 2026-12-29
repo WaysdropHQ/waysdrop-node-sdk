@@ -16,6 +16,7 @@ import type {
     ListDeliveriesResponse,
     ConvertCurrencyResponse,
     PaymentCheckoutResponse,
+    PaymentLookup,
 } from "./responses.js";
 import type {
     ApiGetRouteData,
@@ -36,7 +37,10 @@ import type {
     CreateMultiStopDeliveryOptions,
 } from "./multi-stop.js";
 import crypto from "node:crypto";
+import type { ImageFile } from "./files.js";
 import { StorefrontApi } from "./storefront.js";
+import { imagesForm, type UploadImagesResponse } from "./uploads.js";
+import { WebhooksApi } from "./webhook-endpoints.js";
 import {
     BAD_IDEMPOTENCY_KEY,
     checkPath,
@@ -70,6 +74,12 @@ export class WaysdropClient {
      */
     readonly storefront: StorefrontApi;
 
+    /**
+     * Webhook setup (`/v2/webhooks`): choose where Waysdrop sends events, see
+     * what was sent, and send it again. Secret key only.
+     */
+    readonly webhooks: WebhooksApi;
+
     constructor(options: WaysdropClientOptions) {
         validateApiKey(options.apiKey);
         this.#apiKey = options.apiKey;
@@ -82,6 +92,9 @@ export class WaysdropClient {
         this.fetchFn = options.fetch ?? fetch;
         this.storefront = new StorefrontApi((method, path, body, headers) =>
             this.request(method, path, body, headers),
+        );
+        this.webhooks = new WebhooksApi((method, path, body) =>
+            this.request(method, path, body),
         );
     }
 
@@ -120,9 +133,11 @@ export class WaysdropClient {
 
     /**
      * `POST /api/request`: create a delivery. Pass `idempotencyKey` to make a
-     * retry safe: use one per delivery and send the same one on every retry. A
-     * repeat returns the first delivery and charges nothing again; without a
-     * key every call creates one. A malformed key rejects with `TypeError`
+     * retry safe: use a new one for each delivery, and the same one on every
+     * retry of it. The same key with the same body returns the first delivery
+     * and charges nothing again. The same key with another body is a 409
+     * `IDEMPOTENCY_KEY_REUSED`: nothing is created or charged. Without a key
+     * every call creates a delivery. A malformed key rejects with `TypeError`
      * before any request.
      */
     createDeliveryRequest(
@@ -249,7 +264,8 @@ export class WaysdropClient {
      * your merchant wallet (`WALLET`, needs the `wallet:spend` scope) or by
      * hosted checkout (`CHECKOUT`). `idempotencyKey` is required: retry with
      * the same key and body and you get the first answer, never a second
-     * charge. A malformed key rejects with `TypeError` before any request.
+     * charge. The same key with another body is a 409
+     * `IDEMPOTENCY_KEY_REUSED`: use a new key for a new booking. A malformed key rejects with `TypeError` before any request.
      */
     createMultiStopDelivery(
         body: CreateMultiStopDelivery,
@@ -271,9 +287,30 @@ export class WaysdropClient {
 
     getPaymentByExternalReference(
         externalReference: string,
-    ): Promise<Record<string, unknown>> {
+    ): Promise<PaymentLookup> {
         return this.get(
             `/api/payments/by-external-reference/${encodeURIComponent(externalReference)}`,
+        );
+    }
+
+    /**
+     * `POST /file/bulk-upload`: upload 1 to 7 photos of packages. Send an
+     * address you get back as the `image` of `createOrUpdatePackage`, within 24
+     * hours. The photos are kept private: an address opens for 15 to 30
+     * minutes only.
+     *
+     * JPG, PNG, WebP, GIF or AVIF, at most 9 MB each. Anything else, or
+     * another number of files, rejects with `TypeError` before any request.
+     * Many large photos can take longer than the client's `timeout`.
+     */
+    async uploadImages(
+        files: readonly ImageFile[],
+    ): Promise<UploadImagesResponse> {
+        const form = await imagesForm(files);
+        return this.request<UploadImagesResponse>(
+            "POST",
+            "/file/bulk-upload?use=delivery",
+            form,
         );
     }
 
@@ -333,7 +370,9 @@ export class WaysdropClient {
         if (this.correlationId) {
             headers["X-Correlation-Id"] = this.correlationId;
         }
-        if (body !== undefined) {
+        // `fetch` names a form's type itself: only it knows the boundary.
+        const isForm = body instanceof FormData;
+        if (body !== undefined && !isForm) {
             headers["Content-Type"] = "application/json";
         }
 
@@ -341,7 +380,7 @@ export class WaysdropClient {
             const response = await this.fetchFn(`${this.baseUrl}${path}`, {
                 method,
                 headers,
-                body: body !== undefined ? JSON.stringify(body) : undefined,
+                body: isForm || body === undefined ? body : JSON.stringify(body),
                 signal: controller.signal,
                 // Followed, a redirect would carry the key to another address.
                 redirect: "manual",
@@ -370,6 +409,7 @@ export class WaysdropClient {
                     statusCode: body.statusCode ?? response.status,
                     message: body.message ?? response.statusText,
                     details: body.details,
+                    errors: body.errors,
                     quota: body.quota,
                     path: body.path,
                     correlationId: body.correlationId ?? callId,
